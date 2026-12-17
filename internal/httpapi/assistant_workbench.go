@@ -419,6 +419,10 @@ func (h *assistantHandlers) buildWorkbenchContext(c *gin.Context, req *assistant
 				return fmt.Errorf("附件不存在或不属于当前用户和项目")
 			}
 			m.Attachments[j] = record.AssistantAttachment
+			// Large generated files stay in the authenticated transcript, not in every subsequent model input.
+			if m.Role == "assistant" && record.Size > workbenchAttachmentLimit {
+				continue
+			}
 			req.attachmentIDs[a.ID] = true
 			req.attachmentOwners[a.ID] = attachmentOwner
 		}
@@ -917,6 +921,15 @@ func saveWorkbenchImage(userID int64, name, mime string, data []byte, projectIDs
 func saveAgentReplyFiles(owner int64, files []agentReplyFile, projectID string) []domain.AssistantAttachment {
 	var out []domain.AssistantAttachment
 	for _, f := range files {
+		if f.Stored.ID != "" {
+			if f.Owner == owner {
+				out = append(out, f.Stored)
+			} else {
+				f.discardStored()
+				log.Print("attachment owner mismatch")
+			}
+			continue
+		}
 		item, err := saveWorkbenchImage(owner, f.Name, f.MimeType, f.Data, projectID)
 		if err != nil {
 			log.Printf("assistant reply file %s: %v", f.Name, err)
@@ -1600,7 +1613,11 @@ func (h *assistantHandlers) downloadAttachment(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 	}
 	c.Header("Content-Type", record.MimeType)
-	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": record.Name}))
+	disposition := "attachment"
+	if c.Query("view") == "media" && (strings.HasPrefix(record.MimeType, "video/") || strings.HasPrefix(record.MimeType, "audio/")) && workspaceBinaryTypes[strings.ToLower(filepath.Ext(record.Name))] == record.MimeType {
+		disposition = "inline"
+	}
+	c.Header("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": record.Name}))
 	http.ServeContent(c.Writer, c.Request, record.Name, info.ModTime(), file)
 }
 

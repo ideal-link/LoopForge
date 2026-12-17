@@ -501,6 +501,16 @@ func filterAgentsForProject(agents []domain.AgentDefinition, projectID string) [
 }
 
 func (h *catalogHandlers) validateWorkflowAgentScopes(workflow domain.WorkflowDefinition) error {
+	for _, node := range workflow.Nodes {
+		if g := node.GatePolicy; g != nil {
+			if !node.Approvers.Empty() {
+				return fmt.Errorf("%s：请选择一种审批规则", node.Name)
+			}
+			if err := g.Validate(); err != nil {
+				return fmt.Errorf("%s：%w", node.Name, err)
+			}
+		}
+	}
 	return h.repo.ValidateWorkflowAgentScopes(workflow)
 }
 

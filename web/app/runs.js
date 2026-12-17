@@ -1337,6 +1337,9 @@ function skipReasonText(nr,wf,node){
   return current&&text!==raw?lfT(`上游${text}，因此跳过 ${current}`,`Upstream ${text}; skipped ${current}`):text;
 }
 function gateResultCardHTML(nr,nodeType,wf,node){
+  return (nr?.status==='waiting_approval'?'':gateHistoryHTML(nr))+gateResultBodyHTML(nr,nodeType,wf,node);
+}
+function gateResultBodyHTML(nr,nodeType,wf,node){
   if(runRecoveryKind(nr))return '';
   if(nr?.status==='skipped')return `<div class="node-skip-reason"><strong>跳过原因</strong><p>${escapeHTML(skipReasonText(nr,wf,node))}</p></div>`;
   const gate=nr?.gateResult;
@@ -4139,6 +4142,32 @@ async function previewArtifact(run,artifactId,opener){
     url,action:declaredHtml?lfT('下载 HTML','Download HTML'):'在新窗口打开 ↗',download:declaredHtml,loading:'正在加载交付物…',opener,
   });
   try{
+    const bindLibrarySave=content=>{
+      const projectId=run.executionContext?.projectId;
+      if(!projectId||!window.openLibraryDraft||!state.data.projects?.some(p=>p.id===projectId))return;
+      const title=artifactDownloadName(artifact);
+      if(content===undefined&&(!/\.(pdf|docx?|xlsx?|pptx?|png|jpe?g|webp|txt|md|csv|json)$/i.test(title)||artifact.size>10*1024*1024))return;
+      const save=document.createElement('button');
+      save.type='button';
+      save.className='button ghost small';
+      save.textContent='存入项目';
+      host.querySelector('[data-download-artifact]').before(save);
+      save.onclick=async()=>{
+        save.disabled=true;
+        try{
+          let file;
+          if(content===undefined){
+            const res=await fetch(url,{signal});
+            if(!res.ok)throw Error('无法读取运行产物');
+            file=new File([await res.blob()],title);
+          }
+          if(signal.aborted)return;
+          $('#artifactModal').close();
+          window.openLibraryDraft({projectId,title,origin:'运行 '+run.id+' / '+artifactId,body:content||'',file});
+        }catch(e){if(!signal.aborted)toast(e.message)}
+        finally{save.disabled=false}
+      };
+    };
     const renderDownloadOnly=reason=>{
       const sizeKB=Math.max(1,Math.ceil((artifact.size||0)/1024));
       const size=sizeKB>=1024?`${(sizeKB/1024).toFixed(1)} MB`:`${sizeKB} KB`;
@@ -4156,6 +4185,7 @@ async function previewArtifact(run,artifactId,opener){
         </div>
         <div class="empty-properties"><b>此文件不在页面内预览</b><p>${escapeHTML(reason)}</p></div>`;
       host.querySelector('[data-download-artifact]').onclick=()=>downloadArtifactFile(url,artifact);
+      bindLibrarySave();
     };
     if((artifact.size||0)>ARTIFACT_PREVIEW_MAX_BYTES){renderDownloadOnly('文件超过 5 MiB，请下载后查看。');return}
     if(artifactHasBinaryType(artifact)){renderDownloadOnly('此类型请下载后查看。');return}
@@ -4259,6 +4289,7 @@ async function previewArtifact(run,artifactId,opener){
 
       host.querySelector('[data-copy-artifact]').onclick=()=>copyText(viewMode==='preview'&&isMd&&artReads.length?formatRunTextForCopy(content,artSummary,true):content, '产物内容已复制到剪贴板');
       host.querySelector('[data-download-artifact]').onclick=()=>downloadArtifactFile(url,artifact);
+      bindLibrarySave(content);
 
       host.querySelectorAll('.md-code-copy').forEach(b=>{
         b.onclick=()=>{

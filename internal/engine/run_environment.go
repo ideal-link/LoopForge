@@ -140,6 +140,9 @@ func sandboxResourcesFromSnapshot(snapshot *domain.RunnerSandboxSpec) runtime.Sa
 }
 
 func (e *Engine) acquireRunEnvironment(ctx context.Context, run domain.Run, profile domain.SandboxProfile, requirements runtime.SandboxRequirements, onWorkspaceBusy ...func()) (*runEnvironment, bool, error) {
+	if profile.Driver == domain.SandboxDriverDocker && localCodexForRun(e.repo, run.ExecutionContext).ID != "" {
+		requirements.RunnerLoginRelay = true
+	}
 	needsRestore := !run.WorkspaceCleanedAt.IsZero()
 	if !needsRestore && !sharesWorkspace(run) && e.defaultExecutionRunner(run) == "" {
 		if _, saved := e.repo.WorkspaceCheckpoint(run.ID); saved {

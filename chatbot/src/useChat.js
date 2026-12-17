@@ -795,7 +795,11 @@ export function useChat() {
     return conversation.executionTarget?.pool === "runner" ? conversation.executionTarget.runnerId : "";
   }
   const runnerId = composerRunnerId(session);
-  const runner = executionMachines.machines.find(machine => machine.id === runnerId && machine.ownerUserId === user?.id);
+  function platformAccount(conversation) {
+    if (conversation?.executionTarget?.pool === "cloud" && conversation.executionTarget.runnerId) return null;
+    return executionMachines.platformCodex;
+  }
+  const runner = !runnerId ? platformAccount(session) : executionMachines.machines.find(machine => machine.id === runnerId && (machine.ownerUserId === user?.id || machine.sharedCodexLogin));
   const checkServerCLI = executionMachines.machinesReady && !runnerId &&
     !(session?.executionTarget?.pool === "cloud" && session.executionTarget.runnerId) &&
     !session?.runId && session?.runtimeMode !== "workspace";
@@ -826,8 +830,8 @@ export function useChat() {
     catalogs = providerCatalogs, machines = executionMachines.machines,
   ) {
     const personalMachineId = composerRunnerId(conversation);
-    const personalMachine = machines.find(
-      (machine) => machine.id === personalMachineId && machine.ownerUserId === user?.id,
+    const personalMachine = !personalMachineId ? platformAccount(conversation) : machines.find(
+      (machine) => machine.id === personalMachineId && (machine.ownerUserId === user?.id || machine.sharedCodexLogin),
     );
     const useLogin = usesRunnerLogin(personalMachine, executor);
     const agyAccountKey = useLogin && executor === "agy"
@@ -896,7 +900,7 @@ export function useChat() {
   } = composerModel;
   let modelCredentialSource = "";
   if (sponsored) modelCredentialSource = "平台共享模型";
-  else if (usesRunnerLogin(runner, executor)) modelCredentialSource = "执行机器本机登录";
+  else if (usesRunnerLogin(runner, executor)) modelCredentialSource = runnerId ? "执行机器本机登录" : "平台机器 Codex 登录";
   else if (executor && personalEngineConfigured(user, executor)) {
     modelCredentialSource = codeBuddy ? "个人 API Key" : "个人凭据";
   }

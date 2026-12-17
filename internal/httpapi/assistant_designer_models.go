@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"agentflow/internal/engine"
 	"context"
 	"slices"
 	"strings"
@@ -10,19 +11,32 @@ import (
 )
 
 // The designer uses the same private, per-turn execution target as ordinary
-// chat. An account login belongs only to the machine owner, even on a shared
-// project machine. A CLI that only supports personal API keys stays unavailable
+// chat. A project may also use an explicitly shared Codex login. A CLI that only supports personal API keys stays unavailable
 // until the user configures that credential and a model.
 func (h *assistantHandlers) addSOPDesignerRunnerModels(ctx context.Context, user domain.User, projectID string, catalog *assistantModelCatalog) {
 	preferred := h.repo.ResolveConversationRunnerDefaults(user.ID, projectID).Runner.ID
 	runners := slices.DeleteFunc(h.repo.Runners(), func(runner domain.Runner) bool {
-		return runner.OwnerUserID != user.ID || !h.repo.CanUseConversationRunner(runner, projectID, user.ID)
+		return (runner.OwnerUserID != user.ID && !runner.SharesCodexLogin(projectID, "codex")) || !h.repo.CanUseConversationRunner(runner, projectID, user.ID)
 	})
 	if index := slices.IndexFunc(runners, func(runner domain.Runner) bool { return runner.ID == preferred }); index > 0 {
 		runners[0], runners[index] = runners[index], runners[0]
 	}
 	for i := range catalog.Engines {
 		option := &catalog.Engines[i]
+		if preferred == "" && option.ID == "codex" {
+			if account := engine.PlatformCodexAccount(h.repo, user.ID, projectID); account.ID != "" && len(account.LoginModels["codex"]) > 0 {
+				catalog.Models = slices.DeleteFunc(catalog.Models, func(m assistantModel) bool { return m.Engine == "codex" })
+				for _, m := range account.LoginModels["codex"] {
+					id := strings.TrimPrefix(m.ID, "codex:")
+					catalog.Models = append(catalog.Models, assistantModel{ID: "codex:" + id, Name: firstNonEmpty(m.Name, id), Engine: "codex", Family: assistantModelFamily(id, "codex"), Efforts: assistantModelEffortsInCatalog("codex:"+id, account.LoginModels["codex"], true)})
+				}
+				option.ExecutionTarget = &domain.AssistantExecutionTarget{Pool: domain.ExecutionModeCloud}
+				option.ExecutionMachine = domain.PlatformRunnerName
+				option.Configured = true
+				option.UnavailableReason = ""
+				continue
+			}
+		}
 		hasModels := slices.ContainsFunc(catalog.Models, func(model assistantModel) bool {
 			engine, _ := assistantModelEngine(model.ID)
 			return engine == option.ID
@@ -55,7 +69,7 @@ func designerModelUnavailable(option assistantEngineOption, hasModels bool) stri
 
 func (h *assistantHandlers) addSOPDesignerRunnerOption(ctx context.Context, user domain.User, option *assistantEngineOption, runners []domain.Runner, catalog *assistantModelCatalog) {
 	for _, runner := range runners {
-		if !runnerUsesLocalLogin(runner, option.ID) || !runner.SupportsProvider(option.ID) {
+		if (runner.OwnerUserID != user.ID && option.ID != "codex") || !runnerUsesLocalLogin(runner, option.ID) || !runner.SupportsProvider(option.ID) {
 			continue
 		}
 		if runner.Status != domain.RunnerStatusOnline {

@@ -35,6 +35,9 @@ func (e *Engine) sopExecutorAccess(ec domain.TelemetryContext) sopExecutorAccess
 func newSOPExecutorAccess(s *repo.Store, ec domain.TelemetryContext) sopExecutorAccess {
 	user, _ := s.User(ec.ResponsibleUserID)
 	runner, _ := s.Runner(ec.ExecutionRunnerID)
+	if ec.ExecutionRunnerID == "" {
+		runner = localCodexForRun(s, ec)
+	}
 	return sopExecutorAccess{
 		user: user, runner: runner, usesRunner: ec.ExecutionRunnerID != "", execution: ec,
 		sharedCodeBuddy: resolveCodeBuddyCredential(s, user.ID).Sponsored,
@@ -102,10 +105,16 @@ func sopRunnerAuthMode(ec domain.TelemetryContext, runner domain.Runner, provide
 	if ec.ExecutionPinned && ec.WorkspaceRunID != "" && runner.OwnerUserID == 0 && ec.ResponsibleUserID > 0 {
 		return domain.RuntimeAuthPersonal
 	}
+	if ec.ResponsibleUserID > 0 && !ec.IsEvolutionReplay() && runner.SharesCodexLogin(ec.ProjectID, provider) {
+		return domain.RuntimeAuthLocal
+	}
 	return runner.RuntimeAuthModeForUser(provider, ec.ResponsibleUserID)
 }
 
 func (a sopExecutorAccess) runnerLogin(kind string) bool {
+	if !a.usesRunner && a.execution.ExecutionRunnerID == "" && a.runner.ID == "platform-codex" {
+		return kind == "codex"
+	}
 	return a.usesRunner && domain.SupportsRunnerLogin(kind) && sopRunnerAuthMode(a.execution, a.runner, kind) == domain.RuntimeAuthLocal
 }
 

@@ -169,8 +169,9 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 		repositories = append(repositories, rc)
 	}
 	execution := domain.TelemetryContext{
-		Language:  req.Language,
-		ProjectID: issue.ProjectID, IssueID: issue.ID, TAPDID: issue.RequirementTAPDID(), ResponsibleUserID: runUserID, IssueNumber: issue.Number,
+		Language:    req.Language,
+		InitiatorID: req.TriggerUserID,
+		ProjectID:   issue.ProjectID, IssueID: issue.ID, TAPDID: issue.RequirementTAPDID(), ResponsibleUserID: runUserID, IssueNumber: issue.Number,
 		ScheduleJobID: strings.TrimSpace(req.ScheduleJobID), WorkspaceRunID: req.WorkspaceRunID,
 		IssueRunnerID: strings.TrimSpace(issue.ExecutionRunnerID),
 	}

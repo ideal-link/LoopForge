@@ -1036,6 +1036,15 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
       <div className="artifact-preview-stage">
         {error ? (
           <p className="error">{error}</p>
+        ) : artifact.url && /^(video|audio)\//.test(artifact.mimeType || "") ? (
+          React.createElement(artifact.mimeType.startsWith("video/") ? "video" : "audio", {
+            key: artifact.url,
+            controls: true,
+            preload: "metadata",
+            className: "artifact-media",
+            "aria-label": artifact.name,
+            src: artifact.url + (artifact.url.includes("?") ? "&" : "?") + "view=media",
+          })
         ) : artifact.mimeType?.startsWith("image/") && artifact.url ? (
           <ZoomableImage
             className="artifact-image"

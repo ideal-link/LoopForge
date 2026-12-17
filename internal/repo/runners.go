@@ -356,6 +356,9 @@ func runnerFromRow(row runnerRow) domain.Runner {
 	if row.OwnerUserID != nil {
 		v.OwnerUserID = *row.OwnerUserID
 	}
+	if len(row.CodexLoginProjectIDs) > 0 {
+		_ = json.Unmarshal(row.CodexLoginProjectIDs, &v.CodexLoginProjectIDs)
+	}
 	if len(row.SharedProjectIDs) > 0 {
 		_ = json.Unmarshal(row.SharedProjectIDs, &v.SharedProjectIDs)
 	}

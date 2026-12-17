@@ -760,6 +760,9 @@ func (r *RunsRepo) loadRunNodesFrom(q *gorm.DB, run *domain.Run) error {
 func (r *RunsRepo) runNodeSummaries(ids []string) (map[string]map[string]*domain.NodeRun, error) {
 	byRun := map[string]map[string]*domain.NodeRun{}
 	projection := `JSON_OBJECT(
+        'gatePolicy', JSON_EXTRACT(payload, '$.gatePolicy'),
+        'gateRound', JSON_EXTRACT(payload, '$.gateRound'),
+        'gateVotes', JSON_EXTRACT(payload, '$.gateVotes'),
 		'reworkCount', JSON_EXTRACT(payload, '$.reworkCount'),
 		'provider', JSON_EXTRACT(payload, '$.provider'),
 		'model', JSON_EXTRACT(payload, '$.model'),
@@ -831,6 +834,7 @@ func (r *RunsRepo) attachWaitingApprovers(byRun map[string]map[string]*domain.No
 func summarizeNode(node domain.NodeRun, nodeID, status string, attempt int) domain.NodeRun {
 	summary := domain.NodeRun{
 		NodeID: nodeID, Status: status, Attempt: attempt,
+		GatePolicy: node.GatePolicy, GateRound: node.GateRound, GateVotes: node.GateVotes,
 		ReworkCount: node.ReworkCount, Provider: node.Provider, Model: node.Model, RecoveryState: node.RecoveryState,
 		ChildRunID: node.ChildRunID,
 		Usage:      node.Usage, ToolCalls: node.ToolCalls,

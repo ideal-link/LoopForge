@@ -553,6 +553,7 @@ type runnerRow struct {
 	RunLimit               *int       `gorm:"column:run_limit"`
 	OwnerUserID            *int64     `gorm:"column:owner_user_id;index:idx_runners_owner"`
 	SharedProjectIDs       []byte     `gorm:"column:shared_project_ids;type:json"`
+	CodexLoginProjectIDs   []byte     `gorm:"column:codex_login_project_ids;type:json"`
 	LoginModels            []byte     `gorm:"column:login_model_catalogs;type:json"`
 	SessionTokenHash       string     `gorm:"column:session_token_hash;index:idx_runners_session;size:64"`
 	SessionExpiresAt       *time.Time `gorm:"column:session_expires_at"`
@@ -904,7 +905,7 @@ func allModels() []any {
 		runAdmissionLockRow{}, runRow{}, runNodeRow{}, runEventRow{}, runTelemetryRow{}, runLogRow{}, runArtifactRow{}, runArtifactBlobRow{}, runArtifactBlobChunk{}, runEvalRow{}, runIssueAssetRow{},
 		runPreviewRow{}, previewSessionRow{}, previewBlobRow{}, WorkspaceCheckpoint{}, workspaceCheckpointChunk{},
 		mrDeliveryStateRow{}, definitionRevisionRow{},
-		runnerRow{}, runnerTaskRow{}, runnerTaskEventRow{}, userRunnerPrefRow{}, userProjectRunnerPrefRow{}, platformRunnerSettingsRow{},
+		runnerRow{}, runnerTaskRow{}, runnerTaskEventRow{}, userRunnerPrefRow{}, userProjectRunnerPrefRow{}, platformRunnerSettingsRow{}, platformCodexGrant{}, LibraryEntry{},
 		assistantSessionRow{}, assistantActivityChunkRow{}, assistantTaskRow{}, assistantGenerationRow{}, assistantSessionReadRow{}, assistantPreferenceRow{}, assistantDiagnosticsRow{},
 		chatRoomRow{}, chatMessageRow{},
 		requirementSpaceRow{}, spaceMemberRow{}, spaceArtifactRow{}, spaceArtifactRevisionRow{}, spaceThreadRow{},

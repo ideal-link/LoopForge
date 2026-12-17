@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	platformEngine "agentflow/internal/engine"
 	"fmt"
 
 	"agentflow/internal/domain"
@@ -95,17 +96,20 @@ func (h *assistantHandlers) canUseBoundRunner(runner domain.Runner, projectID st
 	return h.repo.CanUseConversationRunner(runner, projectID, userID)
 }
 
-// Use a machine's login only for its owner on a personal execution target.
-func (h *assistantHandlers) assistantUsesRunnerLogin(userID int64, target *domain.AssistantExecutionTarget, engine string) bool {
-	return h.assistantLoginRunner(userID, target, engine).ID != ""
+// A non-owner needs an explicit Codex grant and current project write access.
+func (h *assistantHandlers) assistantUsesRunnerLogin(userID int64, target *domain.AssistantExecutionTarget, engine string, projects ...string) bool {
+	return h.assistantLoginRunner(userID, target, engine, projects...).ID != ""
 }
 
-func (h *assistantHandlers) assistantLoginRunner(userID int64, target *domain.AssistantExecutionTarget, engine string) domain.Runner {
+func (h *assistantHandlers) assistantLoginRunner(userID int64, target *domain.AssistantExecutionTarget, engine string, projects ...string) domain.Runner {
+	if target != nil && target.Pool == domain.ExecutionModeCloud && target.RunnerID == "" && engine == "codex" && len(projects) == 1 {
+		return platformEngine.PlatformCodexAccount(h.repo, userID, projects[0])
+	}
 	if target == nil || target.Pool != domain.ExecutionModeRunner {
 		return domain.Runner{}
 	}
 	runner, ok := h.repo.Runner(target.RunnerID)
-	if ok && runner.OwnerUserID == userID && runnerUsesLocalLogin(runner, engine) {
+	if ok && userID > 0 && runnerUsesLocalLogin(runner, engine) && (runner.OwnerUserID == userID || (len(projects) == 1 && runner.SharesCodexLogin(projects[0], engine) && h.repo.CanUseRunner(runner, projects[0], userID))) {
 		return runner
 	}
 	return domain.Runner{}

@@ -97,6 +97,22 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	if err != nil {
 		return "", err
 	}
+	if options.RunnerLogin && command.Provider == "codex" {
+		if !PlatformCodexReady() {
+			return "", fmt.Errorf("平台 Codex 登录不可用")
+		}
+		command.PrivateHomeKey = AgentCLIPrivateHomeKey("codex", options.NodeID)
+		spec, _ := runnerLoginSpec("codex")
+		cleanup, env, loginErr := prepareRunnerLogin(WorkspaceAgentCLIHome(sb.Workspace(), PrivateHomeName(command)), spec, true, driver == "docker")
+		if cleanup != nil {
+			defer cleanup()
+		}
+		if loginErr != nil {
+			return "", loginErr
+		}
+		command.CredentialBindings = slices.DeleteFunc(command.CredentialBindings, func(b CredentialBinding) bool { return b == BindCodex })
+		command = WithCommandEnvironment(command, env)
+	}
 	command = withBwrapManagedCLI(command, driver)
 	if cliLease != nil {
 		command = WithCommandEnvironment(command, managedcli.AutoUpdateEnvironment(command.Provider))

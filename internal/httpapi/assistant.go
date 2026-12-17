@@ -193,7 +193,7 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 	}
 	req.Model = h.assistantChatRequestModel(req, old, stored)
 	cliEngine, _ := assistantModelEngine(req.Model)
-	loginRunner := h.assistantLoginRunner(stored.ID, req.ExecutionTarget, cliEngine)
+	loginRunner := h.assistantLoginRunner(stored.ID, req.ExecutionTarget, cliEngine, req.ProjectID)
 	runnerLogin := loginRunner.ID != ""
 	user, model, refusal := h.assistantTurnUser(stored, req.Model, runnerLogin)
 	if refusal != "" {
@@ -363,6 +363,11 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 		return
 	} else {
 		toolSession = sess
+		defer func() {
+			for _, f := range sess.takeReplyFiles() {
+				f.discardStored()
+			}
+		}()
 		sess.approvalReviewer = reviewer
 		sess.RunID = req.RunID
 		sess.ChatSessionID = req.SessionID
@@ -665,6 +670,9 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 				}
 				if toolSession.workspaceStartFailed.Load() {
 					phasePrompt += "\n" + req.language.Text(assistantWorkspaceFallbackPrompt, "The workspace could not start. Use platform tools where possible and explain any remaining blocker.")
+				}
+				if !req.sopDesigner() {
+					phasePrompt = h.repo.ProjectLibraryContext(req.ProjectID, u.ID, req.Messages[len(req.Messages)-1].Content) + phasePrompt
 				}
 				if len(toolSession.KnowledgeRefs) > 0 {
 					if kbCtx := knowledgeReferencePromptContext(ctx, h.deps, u.ID, toolSession.KnowledgeRefs); kbCtx != "" {

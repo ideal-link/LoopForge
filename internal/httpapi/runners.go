@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"agentflow/internal/engine"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -232,6 +233,7 @@ func (h *runnersHandlers) runners(c *gin.Context) {
 		if !signedIn {
 			for i := range list {
 				list[i].SharedProjectIDs = nil
+				list[i].CodexLoginProjectIDs = nil
 				list[i].LoginModels = nil
 			}
 		}
@@ -260,12 +262,27 @@ func (h *runnersHandlers) runners(c *gin.Context) {
 		}
 	}
 	for i := range list {
-		list[i].Runner = runnerViewForUser(list[i].Runner, user.ID)
+		list[i].Runner = h.projectRunnerView(list[i].Runner, user.ID, projectID)
 		if load, ok := loads[list[i].ID]; ok {
 			list[i].Load = &load
 		}
 	}
 	c.JSON(http.StatusOK, list)
+}
+
+func (h *runnersHandlers) projectRunnerView(r domain.Runner, userID int64, projectID string) domain.Runner {
+	allowed := r.OwnerUserID != userID && r.SharesCodexLogin(projectID, "codex") && h.repo.CanUseRunner(r, projectID, userID)
+	view := runnerViewForUser(r, userID)
+	if allowed {
+		view.SharedCodexLogin = true
+		for i, rt := range view.Runtimes {
+			if rt.Provider == "codex" {
+				view.Runtimes[i].AuthMode = domain.RuntimeAuthLocal
+			}
+		}
+		view.LoginModels = map[string][]domain.CLIModel{"codex": runnerLoginModelsWithEfforts("codex", r.LoginModels["codex"])}
+	}
+	return view
 }
 
 func runnerViewForUser(runner domain.Runner, userID int64) domain.Runner {
@@ -277,6 +294,9 @@ func runnerViewForUser(runner domain.Runner, userID int64) domain.Runner {
 		return runner
 	}
 	runner.SharedProjectIDs = nil
+	runner.CodexLoginProjectIDs = nil
+	runner.SharedCodexLogin = false
+	runner.Runtimes = slices.Clone(runner.Runtimes)
 	runner.LoginModels = nil
 	runner.Labels = nil
 	for i := range runner.Runtimes {
@@ -307,9 +327,19 @@ func (h *runnersHandlers) runnerDefault(c *gin.Context) {
 		respond(c, err)
 		return
 	}
+	if user.ID > 0 && user.ID == repo.PlatformCodexOwner() && projectID != "" {
+		platform.CodexShared = h.repo.PlatformCodexShared(projectID)
+		platform.CanShareCodex = platform.CodexShared || h.repo.CanUsePlatformCodex(user.ID, projectID)
+	}
+	if !platform.CloudPool {
+		if account := engine.PlatformCodexAccount(h.repo, user.ID, projectID); account.ID != "" {
+			account.LoginModels["codex"] = runnerLoginModelsWithEfforts("codex", account.LoginModels["codex"])
+			platform.CodexAccount = &account
+		}
+	}
 	result := map[string]any{
 		"runnerId":       runner.ID,
-		"runner":         runnerViewForUser(runner, user.ID),
+		"runner":         h.projectRunnerView(runner, user.ID, projectID),
 		"online":         runner.Status == domain.RunnerStatusOnline,
 		"cloudPool":      gin.H{"configured": platform.CloudPool, "online": platform.CloudPoolOnline},
 		"platformRunner": platform,
@@ -358,7 +388,8 @@ func (h *runnersHandlers) runnerSharedProjectsSet(c *gin.Context) {
 		return
 	}
 	var input struct {
-		ProjectIDs []string `json:"projectIds"`
+		ProjectIDs           []string `json:"projectIds"`
+		CodexLoginProjectIDs []string `json:"codexLoginProjectIds"`
 	}
 	if !decode(c, &input) {
 		return
@@ -368,7 +399,7 @@ func (h *runnersHandlers) runnerSharedProjectsSet(c *gin.Context) {
 		return
 	}
 	id := strings.TrimSpace(c.Param("id"))
-	if err := h.repo.SetRunnerSharedProjects(id, user.ID, input.ProjectIDs); err != nil {
+	if err := h.repo.SetRunnerProjectGrants(id, user.ID, input.ProjectIDs, input.CodexLoginProjectIDs); err != nil {
 		if errors.Is(err, repo.ErrRunnerProjectDenied) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "只能共享给你有写权限的项目"})
 			return

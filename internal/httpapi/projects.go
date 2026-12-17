@@ -140,6 +140,22 @@ func (h *projectsHandlers) projects(c *gin.Context) {
 			}
 			seenMembers[member.UserID] = true
 		}
+		if len(v.Positions) > 100 {
+			c.JSON(400, gin.H{"error": "最多 100 个岗位"})
+			return
+		}
+		for name, ids := range v.Positions {
+			if name == "" || name != strings.TrimSpace(name) || len([]rune(name)) > 40 || len(ids) > 100 {
+				c.JSON(400, gin.H{"error": "请检查岗位名称和人数"})
+				return
+			}
+			for _, id := range ids {
+				if !v.HasWritableMember(id) {
+					c.JSON(400, gin.H{"error": "岗位只能分配给可写项目成员"})
+					return
+				}
+			}
+		}
 		if v.DefaultRepositoryID != "" {
 			repo, ok := h.repo.Repository(v.DefaultRepositoryID)
 			if !ok || repo.ProjectID != v.ID {

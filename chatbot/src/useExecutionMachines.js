@@ -44,6 +44,7 @@ export function useExecutionMachines(userId, busy, readOnly, onError, bindMachin
         scope,
         machines,
         availableMachines,
+        platformCodex: selected.platformRunner?.codexAccount || null,
         suggestedRunner: hasMachine(selected.runnerId) ? selected.runnerId : "",
         cloudPool: selected.cloudPool || null,
       });
@@ -107,6 +108,7 @@ export function useExecutionMachines(userId, busy, readOnly, onError, bindMachin
   return {
     machines,
     availableMachines,
+    platformCodex: machinesReady ? loaded.platformCodex : null,
     defaultRunnerId,
     cloudPool,
     machinesReady,

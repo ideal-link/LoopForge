@@ -60,7 +60,7 @@ func (h *assistantHandlers) runSOPHelper(ctx context.Context, execution domain.T
 		runner, ok := h.repo.Runner(runnerID)
 		if ok && runner.Status == domain.RunnerStatusOnline && runner.SupportsConversationCLI() && runner.SupportsCLISettings() &&
 			runner.SupportsProvider(executor) && h.canUseBoundRunner(runner, execution.ProjectID, user.ID, true) {
-			login := runner.OwnerUserID == user.ID && runnerUsesLocalLogin(runner, executor)
+			login := (runner.OwnerUserID == user.ID || runner.SharesCodexLogin(execution.ProjectID, executor)) && runnerUsesLocalLogin(runner, executor)
 			if key != "" || login {
 				root, err := os.MkdirTemp("", "loopforge-sop-helper-")
 				if err != nil {
@@ -76,6 +76,15 @@ func (h *assistantHandlers) runSOPHelper(ctx context.Context, execution domain.T
 				req.Execute = h.conversationExecutor(session, root)
 			}
 		}
+	}
+	if execution.ExecutionRunnerID == "" && !execution.IsEvolutionReplay() && executor == "codex" && engine.PlatformCodexAccount(h.repo, user.ID, execution.ProjectID).ID != "" {
+		root, err := os.MkdirTemp("", "platform-sop-helper-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(root)
+		session := &AgentToolSession{UserID: user.ID, ChatOwnerID: user.ID, ChatSessionID: newAssistantSessionID(), ProjectID: execution.ProjectID, RuntimeMode: domain.AssistantModePlatform, runnerLogin: true, transient: true}
+		req.SessionRoot, req.RunnerLogin, req.Execute = root, true, h.conversationExecutor(session, root)
 	}
 	if key == "" && !req.RunnerLogin {
 		return "", errSOPHelperCredentials
