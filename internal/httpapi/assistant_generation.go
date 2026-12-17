@@ -87,7 +87,7 @@ func (h *assistantHandlers) startGeneration(c *gin.Context) {
 	}
 	req.Model = h.assistantChatRequestModel(req, old, stored)
 	cliEngine, _ := assistantModelEngine(req.Model)
-	loginRunner := h.assistantLoginRunner(stored.ID, req.ExecutionTarget, cliEngine)
+	loginRunner := h.assistantLoginRunner(stored.ID, req.ExecutionTarget, cliEngine, req.ProjectID)
 	runnerLogin := loginRunner.ID != ""
 	user, model, refusal := h.assistantTurnUser(stored, req.Model, runnerLogin)
 	if refusal != "" {
@@ -603,7 +603,7 @@ func (h *assistantHandlers) steerGeneration(c *gin.Context) {
 		c.JSON(409, gin.H{"error": refusal})
 		return
 	}
-	loginRunner := h.assistantLoginRunner(stored.ID, &target, cliEngine)
+	loginRunner := h.assistantLoginRunner(stored.ID, &target, cliEngine, session.ProjectID)
 	runnerLogin := loginRunner.ID != ""
 	user, model, refusal := h.assistantTurnUser(stored, model, runnerLogin)
 	if refusal != "" {

@@ -2650,6 +2650,9 @@ export default function App() {
                             )}
                             label="复制回复"
                           />
+                          {chat.projectId && !chat.local && !chat.readOnly && !message.failure && window.parent !== window && (
+                            <button type="button" title="将回复整理为项目知识或项目记忆" onClick={() => window.parent.postMessage({ type: "agentflow-library-draft", projectId: chat.projectId, sessionId: chat.session?.id, body: copiedReply(message, chat.generation, chat.live.activity) }, location.origin)}>存入项目</button>
+                          )}
                           <MessageInfo message={message} sessionExecutor={chat.session?.executor} />
                           {!chat.local && !chat.readOnly && message.generationId && !message.failure ? <GenerationDiagnostics sessionId={chat.session.id} generationId={message.generationId} compact /> : null}
                         </div>

@@ -576,6 +576,8 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	registerEvolutionRoutes(g, api.evolution)
 
 	// --- knowledge connectors (per-user read-only sources) ---
+	g.GET("/api/library/:scope", api.know.library)
+	g.POST("/api/library/:scope", api.know.library)
 	g.GET("/api/knowledge/connector-types", api.know.connectorTypes)
 	g.GET("/api/knowledge/connectors", api.know.listConnectors)
 	g.POST("/api/knowledge/connectors", api.know.createConnector)
@@ -701,6 +703,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.DELETE("/api/runners/:id", api.runners.runnerRemove)
 	g.PUT("/api/runners/:id/name", api.runners.runnerNameSet)
 	g.PUT("/api/runners/platform/run-limit", api.runners.platformRunnerRunLimitSet)
+	g.PUT("/api/runners/platform/codex-sharing", api.runners.platformCodexSharing)
 	g.PUT("/api/runners/platform/privileged-sandbox", api.runners.platformRunnerPrivilegedSandboxSet)
 	g.PUT("/api/runners/:id/run-limit", api.runners.runnerRunLimitSet)
 	g.PUT("/api/runners/:id/privileged-sandbox", api.runners.runnerPrivilegedSandboxSet)

@@ -281,6 +281,30 @@ func TestRunnerProjectSharing(t *testing.T) {
 	check(member, http.MethodPut, sharing, grant("one"), 403)
 	check(owner, http.MethodPut, sharing, grant("other"), 403)
 	check(owner, http.MethodPut, sharing, grant("read-only", "one", "two"), 200)
+	withLogin := grant("one", "two", "read-only")
+	withLogin["codexLoginProjectIds"] = []string{"one", "read-only"}
+	check(member, http.MethodPut, sharing, withLogin, 403)
+	check(owner, http.MethodPut, sharing, withLogin, 200)
+	var sharedRows []repo.RunnerProjectView
+	if err := json.Unmarshal(check(member, http.MethodGet, "/api/runners?projectId=one", nil, 200), &sharedRows); err != nil || len(sharedRows) != 1 || !sharedRows[0].SharedCodexLogin || sharedRows[0].Runtimes[0].AuthMode != "local" || len(sharedRows[0].CodexLoginProjectIDs) != 0 || sharedRows[0].Runtimes[0].BinaryPath != "" {
+		t.Fatalf("shared login view: %+v", sharedRows)
+	}
+	handler := &assistantHandlers{deps: &deps{repo: owner.s}}
+	target := &domain.AssistantExecutionTarget{Pool: domain.ExecutionModeRunner, RunnerID: runner.ID}
+	for _, project := range []string{"one", "two", "read-only", "other", ""} {
+		for _, cli := range []string{"codex", "agy", "claude-code"} {
+			if got := handler.assistantUsesRunnerLogin(member.user.ID, target, cli, project); got != (project == "one" && cli == "codex") {
+				t.Fatalf("bad login project=%q provider=%s", project, cli)
+			}
+		}
+	}
+	check(owner, http.MethodPut, sharing, grant("read-only", "one", "two"), 200)
+	if handler.assistantUsesRunnerLogin(member.user.ID, target, "codex", "one") {
+		t.Fatal("revoked login still enabled")
+	}
+	if !handler.assistantUsesRunnerLogin(owner.user.ID, target, "codex", "one") {
+		t.Fatal("owner login disabled")
+	}
 
 	for _, tc := range []struct {
 		query   string

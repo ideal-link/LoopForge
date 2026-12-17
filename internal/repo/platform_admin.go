@@ -74,6 +74,16 @@ func (r *UsersRepo) IsPlatformAdmin(loginName string) bool {
 	return ok && domain.IsPlatformAdmin(user)
 }
 
+// activePlatformAdmin checks the current role without loading credentials.
+func (r *UsersRepo) activePlatformAdmin(id int64) bool {
+	var row userRow
+	if id <= 0 || r.DB.Select("login_name", "platform_role", "disabled_at").Take(&row, id).Error != nil {
+		return false
+	}
+	u := domain.User{LoginName: row.LoginName, PlatformRole: row.PlatformRole, DisabledAt: row.DisabledAt}
+	return !u.Disabled() && (domain.IsPlatformAdmin(u) || IsAllowlistedPlatformAdmin(u.LoginName))
+}
+
 // SetUserPlatformRole writes the platform-wide role without touching credentials.
 func (r *UsersRepo) SetUserPlatformRole(id int64, role string) error {
 	user, ok := r.User(id)

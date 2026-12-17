@@ -232,6 +232,9 @@ func (r *ProjectsRepo) writeProject(v domain.Project, createOnly bool) error {
 			if err := jsonUnmarshal(current.Payload, &stored); err != nil {
 				return err
 			}
+			if v.Positions == nil {
+				v.Positions = stored.Positions
+			}
 			v.SOPDetection = stored.SOPDetection
 			v.EvolutionBudget = stored.EvolutionBudget
 		}

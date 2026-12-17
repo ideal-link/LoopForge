@@ -1412,7 +1412,7 @@ function renderProperties(){
     const fail=`<section class="fd-sec"><div class="fd-sec-h"><span class="fd-sec-t">失败后</span></div><div class="fd-sec-b"><div class="fd-seg fd-seg-full" role="radiogroup" aria-label="失败后"><button type="button" role="radio" data-fail="fail" class="${wantReject?'':'active'}" aria-checked="${!wantReject}">${flowPalette.icon('stop',13)}<span>停下来</span></button><button type="button" role="radio" data-fail="reject" class="${wantReject?'active':''}" aria-checked="${wantReject}">${flowPalette.icon('rotate',13)}<span>打回重做</span></button></div>${wantReject?`<div class="fd-field"><label>打回到</label><select id="rejectTarget" class="select"><option value="">${flowRejectTargets(n).length?'请选择上游步骤':'没有可打回的上游步骤'}</option>${targets}</select><p class="prop-hint">只能打回到上游步骤：重置目标步骤及其下游后重跑。也可以从节点的「失败打回」出口直接拖线。</p></div>`:'<p class="prop-hint">重试用尽后标记失败；运行页可以人工通过该节点继续下游。</p>'}</div></section>`;
     const metric=n.type==='sop'?'<p class="prop-hint">子 LOOP 容器不重复计入阶段耗时；请在子流程的实际执行节点上标注统计阶段。</p>':`<div class="fd-field"><label>效能统计阶段</label><select class="select" data-p="metricStage"><option value="" ${!n.metricStage?'selected':''}>未标注（旧流程兼容推断）</option><option value="clarification" ${n.metricStage==='clarification'?'selected':''}>需求澄清</option><option value="development" ${n.metricStage==='development'?'selected':''}>研发</option><option value="testing" ${n.metricStage==='testing'?'selected':''}>测试</option><option value="none" ${n.metricStage==='none'?'selected':''}>不计入阶段耗时</option></select><p class="prop-hint">保存后的新 Run 会冻结此标记；历史 Run 不会被新配置改写。</p></div>`;
     const adv=flowFold('adv','高级','重试 · 返工 · 统计',`<div class="fd-row2"><div class="fd-field"><label>单轮最多试几次</label><input class="input" type="number" min="1" max="9" data-p="maxAttempts" value="${n.maxAttempts||1}"></div><div class="fd-field"><label>最多返工几轮</label><input class="input" type="number" min="1" max="20" data-p="maxReworks" value="${n.maxReworks||3}"></div></div><div class="fd-field"><label>返工策略</label><select class="select" data-p="retryStrategy"><option value="targeted_fix" ${n.retryStrategy!=='full_redo'?'selected':''}>只修失败项</option><option value="full_redo" ${n.retryStrategy==='full_redo'?'selected':''}>整步重做</option></select></div>${n.type==='script'?`<label class="fd-check"><input type="checkbox" data-p="runOnWorkspaceRebuild" ${n.runOnWorkspaceRebuild?'checked':''}><span>工作区重建时先执行（脚本需可重复执行）</span></label>`:''}${metric}`,false);
-    host.innerHTML=`${flowDrawerHead(n,kind,FLOW_NODE_TYPES[kind].label)}<div class="fd-db">${main}${gates}${fail}${flowRoutingPane(n)}${adv}</div><div class="fd-df"><span class="fd-df-hint"><kbd>F2</kbd> 重命名 · <kbd>⌘D</kbd> 复制 · <kbd>Del</kbd> 删除 · <kbd>⌘Z</kbd> 撤销</span></div>`;
+    host.innerHTML=`${flowDrawerHead(n,kind,FLOW_NODE_TYPES[kind].label)}<div class="fd-db">${main}${['agent','approval','script'].includes(n.type)?gateEditorHTML(n):''}${gates}${fail}${flowRoutingPane(n)}${adv}</div><div class="fd-df"><span class="fd-df-hint"><kbd>F2</kbd> 重命名 · <kbd>⌘D</kbd> 复制 · <kbd>Del</kbd> 删除 · <kbd>⌘Z</kbd> 撤销</span></div>`;
     bindNodeProperties(host,n);
     host.querySelector('#nodeKnowledgeRefs')?.addEventListener('click',()=>window.editKnowledgeRefs(state.workflow.projectId||state.projectFilter,n.knowledgeRefs||[],refs=>{
       if(flowReadOnly() || !state.workflow?.nodes.includes(n))throw new Error('流程版本已切换，请重新选择知识库');
@@ -1429,7 +1429,39 @@ function renderProperties(){
   if(refocus){refocus.focus({preventScroll:true});if(caret)try{refocus.setSelectionRange(caret[0],caret[1])}catch{}}
   setFlowDrawer(true,n.id);
 }
+function gateEditorHTML(n){
+  const g=n.gatePolicy||{source:'responsible',mode:'any'};
+  const p=(state.data.projects||[]).find(x=>x.id===(state.workflow.projectId||state.projectFilter));
+  const choices={responsible:'流程负责人（默认）',initiator:'流程发起人',owner:'项目负责人',users:'指定人员',positions:'指定岗位'};
+  const people=[...new Set([p?.ownerId,...(p?.members||[]).filter(m=>m.role!=='viewer').map(m=>m.userId)].filter(Boolean))];
+  const keys=g.source==='users'?people:Object.keys(p?.positions||{});
+  const chosen=g.source==='users'?g.users||[]:g.positions||[];
+  const multi=['users','positions'].includes(g.source);
+  const checklist=[...new Set([...keys,...chosen])].map(key=>{
+    const text=g.source==='users'?userById(key)?.loginName||String(key):key;
+    return `<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-gate-choice value="${escapeHTML(key)}" ${chosen.includes(key)?'checked':''}>${escapeHTML(text)}${keys.includes(key)?'':'（当前项目不可用）'}</label>`;
+  }).join('');
+  return `<section class="fd-sec"><div class="fd-sec-h"><div class="fd-sec-t">人工门禁 · 审批人</div></div>
+  <div class="fd-sec-b"><div class="fd-field"><label>由谁确认</label>
+  <select class="select" data-review-source>${Object.entries(choices).map(([key,name])=>`<option value="${key}" ${key===g.source?'selected':''}>${name}</option>`).join('')}</select></div>
+  ${multi?`<div class="fd-field">${checklist||'请先在项目成员中配置可审批成员及岗位。'}</div>
+  <div class="fd-field"><label>通过条件</label><select class="select" data-review-mode><option value="any">或签 · 任意一人通过</option><option value="all" ${g.mode==='all'?'selected':''}>会签 · 全部人员通过</option></select></div>
+  <p class="prop-hint">同一人兼任多个岗位只签一次。任一待签人可退回，返工后重新签署。</p>`:''}
+  <p class="prop-hint">${n.type==='approval'?'':'仅在本节点触发人工确认时生效。'}${g.source==='initiator'?'无发起人记录时使用流程负责人。':''}岗位按执行项目实时匹配，无法分配时暂停等待。</p></div></section>`;
+}
 function bindNodeProperties(host,n){
+  host.querySelectorAll('[data-review-source],[data-review-mode],[data-gate-choice]').forEach(el=>el.onchange=()=>{
+    if(flowReadOnly())return;
+    flowHistory.record();
+    const source=host.querySelector('[data-review-source]').value;
+    const values=el.hasAttribute('data-review-source')?[]:[...host.querySelectorAll('[data-gate-choice]:checked')].map(x=>x.value);
+    const g={source,mode:el.hasAttribute('data-review-source')?'any':host.querySelector('[data-review-mode]')?.value||'any'};
+    if(source==='users')g.users=values.map(Number);
+    if(source==='positions')g.positions=values;
+    n.gatePolicy=g;
+    dirty();
+    if(el.hasAttribute('data-review-source'))renderProperties();
+  });
   host.querySelectorAll('[data-route-edge]').forEach(row=>{
     const edge=state.workflow.edges.filter(e=>e.source===n.id)[Number(row.dataset.routeEdgeIndex)];if(!edge)return;
     row.querySelectorAll('[data-route-field]').forEach(el=>el.onchange=()=>{

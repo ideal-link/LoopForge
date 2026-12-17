@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	runtimeOS "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,16 @@ func TestMainBotAttachesWorkspaceFilesToReply(t *testing.T) {
 			return "", errors.New(text)
 		}
 		return text, nil
+	}
+	if runtimeOS.GOOS == "linux" {
+		write("movie.mp4", "\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42")
+		if _, err := attach(s, "/workspace/movie.mp4"); err != nil {
+			t.Fatal(err)
+		}
+		media := saveAgentReplyFiles(owner.ID, s.takeReplyFiles(), s.ProjectID)
+		if len(media) != 1 || media[0].MimeType != "video/mp4" {
+			t.Fatal(media)
+		}
 	}
 	if raw, err := attach(s, "/workspace/demo.html"); err != nil || !strings.Contains(raw, `"attached":"demo.html"`) {
 		t.Fatalf("attach demo raw=%s err=%v", raw, err)

@@ -188,3 +188,10 @@ html[data-theme="dark"] .artifact-preview .artifact-preview-actions a:hover {
     transition: none;
   }
 }
+
+.artifact-preview-stage > .artifact-media {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  margin: auto;
+}

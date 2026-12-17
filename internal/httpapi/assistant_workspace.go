@@ -255,7 +255,15 @@ func (h *agentToolGateway) attachWorkspaceFile(ctx context.Context, s *AgentTool
 	name := pathpkg.Base(strings.ReplaceAll(rel, "\\", "/"))
 	mimeType := workspaceAttachmentTypes[strings.ToLower(pathpkg.Ext(name))]
 	if mimeType == "" {
-		return "", fmt.Errorf("path 只能是文本文件（html、md、txt、log、py、csv、yaml、json、xml）；要给用户看页面效果，用 workbench_browser_screenshot 截图")
+		kind := workspaceBinaryTypes[strings.ToLower(pathpkg.Ext(name))]
+		if kind == "" {
+			return "", fmt.Errorf("不支持该文件类型")
+		}
+		root, err := h.binaryWorkspace(runID)
+		if err != nil {
+			return "", err
+		}
+		return s.attachBinary(root, rel, name, kind)
 	}
 	result, err := (mcpserver.LocalInvoker{Handler: h.api}).Invoke(ctx, application.Operation{Method: "GET", Path: "/api/runs/{id}/workspace/file"}, mcpserver.ToolInput{Path: map[string]string{"id": runID}, Query: map[string]string{"path": rel}})
 	if err != nil {

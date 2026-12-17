@@ -1176,3 +1176,41 @@ html[data-theme="dark"] #knowledgeView .kb-vendor-icon[data-brand="siyuan"] {
     transition: none;
   }
 }
+
+/* Project knowledge and memory */
+#knowledgeView.lib-shared > :is(.kb-head,#knowledgeRoot),
+#knowledgeView #libraryPanel [hidden] {display:none!important}
+#libraryTabs,.lib-tools,#libraryDialog :is(header,footer) {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#libraryTabs {border-bottom:1px solid var(--hui-border);gap:22px;margin-bottom:24px}
+#libraryTabs button,.lib-item {cursor:pointer;background:transparent;border:0;color:inherit;font:inherit;text-align:left}
+#libraryTabs button {padding:12px 0;border-bottom:2px solid transparent;color:var(--hui-muted);font-size:14px}
+#libraryTabs button[aria-pressed=true] {color:var(--hui-accent);border-bottom-color:currentColor;font-weight:600}
+:is(#libraryPanel,#libraryDialog) :is(input:not([type=checkbox]),select,textarea) {
+  background:var(--hui-surface);color:var(--hui-text);padding:8px 11px;border:1px solid var(--hui-border);
+  border-radius:8px;min-width:0;max-width:100%;box-sizing:border-box;font:inherit
+}
+#libraryPanel .lib-tools {max-width:100%;font-size:14px}
+#libraryPanel input[type=search],#libraryDialog .lib-tools label {flex:1 1 210px}
+#libraryPanel select {max-width:min(260px,100%)}
+.lib-list {border:1px solid var(--hui-border);border-radius:12px;margin:18px 0;padding:0;overflow:hidden}
+.lib-list p {text-align:center;padding:42px 12px;color:var(--hui-muted)}
+.lib-item {display:grid;gap:7px;width:100%;padding:16px 20px;overflow-wrap:anywhere;font-size:14px}
+.lib-item+.lib-item {border-top:1px solid var(--hui-border)}
+.lib-item:hover {background:var(--hui-accent-soft)}
+.lib-item small,.lib-item span,#libraryDialog :is(p,small) {color:var(--hui-muted);font-size:13px}
+#libraryDialog {background:var(--hui-surface);color:var(--hui-text);border:1px solid var(--hui-border);border-radius:16px;padding:24px;width:min(760px,94vw);max-height:90dvh;box-sizing:border-box;overflow-wrap:anywhere;font-size:14px}
+#libraryDialog::backdrop {background:rgba(14,20,32,.42)}
+#libraryDialog :is(header,footer) {justify-content:space-between}
+#libraryDialog h2 {font-size:18px;margin:0}
+#libraryDialog label {display:grid;gap:6px;margin:12px 0}
+#libraryDialog footer label {display:flex;align-items:center}
+#libraryDialog textarea {resize:vertical;line-height:1.55}
+#libraryDialog article {margin-top:18px;border-top:1px solid var(--hui-border);padding-top:12px;line-height:1.7;overflow:auto}
+#libraryDialog article p {color:inherit;font-size:inherit}
+#libraryDialog [role=alert] {color:var(--hui-danger,#c44536)}
+#libraryDialog .kb-btn {max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:34px}
+
+.gate-assignment,.gate-history {padding:12px 14px;border:1px solid var(--hui-border);border-radius:10px;margin:10px 0;background:var(--hui-surface);color:var(--hui-text);line-height:1.6;overflow-wrap:anywhere;font-size:13px}
+.gate-assignment p,.gate-history p {margin:4px 0;white-space:pre-wrap}
+.gate-history summary {cursor:pointer;color:var(--hui-accent)}
+.gate-assignment [role=alert] {color:var(--hui-danger,#be4141)}

@@ -159,6 +159,33 @@ func (h *runsHandlers) runs(c *gin.Context) {
 					continue
 				}
 			}
+			if c.Query("inbox") == "me" && run.Status != "waiting" && run.Status != "running" {
+				continue
+			}
+			h.engine.FillGateReviews(&run)
+			if c.Query("inbox") == "me" {
+				if !authenticated || user == nil {
+					continue
+				}
+				mine := false
+				for _, n := range run.Nodes {
+					if n == nil || n.Status != "waiting_approval" {
+						continue
+					}
+					if n.GateReview == nil {
+						mine = mine || run.ExecutionContext.ResponsibleUserID == user.ID
+						continue
+					}
+					for _, id := range n.GateReview.Pending {
+						if id == user.ID && n.GateReview.Block == "" {
+							mine = true
+						}
+					}
+				}
+				if !mine {
+					continue
+				}
+			}
 			visible = append(visible, run)
 		}
 		c.JSON(200, runSummaries(visible, locale.Request(c.Request)))
@@ -212,6 +239,7 @@ func (h *runsHandlers) runs(c *gin.Context) {
 		executionContext := domain.TelemetryContext{ProjectID: req.ProjectID, ResponsibleUserID: project.OwnerID}
 		if current, ok := h.requestUser(r, true); ok {
 			executionContext.ResponsibleUserID = current.ID
+			executionContext.InitiatorID = current.ID
 			executionContext.WorkspaceRunID = dispatchConversationWorkspace(h.deps, r, current.ID, req.ProjectID)
 		}
 		if executionContext.ResponsibleUserID == 0 {
@@ -333,6 +361,7 @@ func (h *runsHandlers) run(c *gin.Context) {
 				c.JSON(404, map[string]string{"error": "run not found"})
 				return
 			}
+			h.engine.FillGateReviews(&v)
 			c.JSON(200, publicRun(v, false, locale.Request(c.Request)))
 			return
 		}
@@ -431,7 +460,12 @@ func (h *runsHandlers) run(c *gin.Context) {
 			if rejectBlockedIssueRun(h.deps, c, id) {
 				return
 			}
-			respond(c, h.engine.Approve(id, req.NodeID, req.Context, decisionExpectation(req.NodeID, req.Expected)...))
+			actor, _ := h.requestUser(c.Request, true)
+			var uid int64
+			if actor != nil {
+				uid = actor.ID
+			}
+			respond(c, h.engine.ApproveAs(uid, id, req.NodeID, req.Context, decisionExpectation(req.NodeID, req.Expected)...))
 		}
 	case "/api/runs/:id/reject":
 		var req domain.RejectRequest
@@ -439,7 +473,12 @@ func (h *runsHandlers) run(c *gin.Context) {
 			if rejectBlockedIssueRun(h.deps, c, id) {
 				return
 			}
-			respond(c, h.engine.Reject(id, req, decisionExpectation(req.NodeID, req.Expected)...))
+			actor, _ := h.requestUser(c.Request, true)
+			var uid int64
+			if actor != nil {
+				uid = actor.ID
+			}
+			respond(c, h.engine.RejectAs(uid, id, req, decisionExpectation(req.NodeID, req.Expected)...))
 		}
 	case "/api/runs/:id/retry":
 		var req domain.HumanDecision

@@ -152,6 +152,10 @@ func (e *Engine) Pause(runID string) error {
 }
 
 func (e *Engine) Approve(runID, nodeID, humanContext string, expected ...NodeExpectation) error {
+	return e.ApproveAs(0, runID, nodeID, humanContext, expected...)
+}
+
+func (e *Engine) ApproveAs(actor int64, runID, nodeID, humanContext string, expected ...NodeExpectation) error {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
 	r, ok := e.repo.RunState(runID)
@@ -181,6 +185,24 @@ func (e *Engine) Approve(runID, nodeID, humanContext string, expected ...NodeExp
 	}
 	if n.RecoveryKind() != "" || n.AwaitingRetryDecision() {
 		return fmt.Errorf("%s", lang.Text("节点执行失败，请先恢复执行", "This step failed; recover the run before approving."))
+	}
+	if actor > 0 || gatePolicyFor(r, nodeID) != nil {
+		partial, err := e.gateVote(&r, nodeID, actor, "approve", humanContext)
+		if err != nil {
+			return err
+		}
+		if partial {
+			recordHumanContext(&r, nodeID, "人工会签", humanContext)
+			e.event(&r, nodeID, "gate.signed", "已会签，等待其余审批人")
+			if err := e.repo.PutRunAtRevision(r, r.Revision); err != nil {
+				return err
+			}
+			e.publish(runID)
+			if r.OwnerInstanceID != "" && !r.HasActiveNode() {
+				_ = e.repo.ReleaseRunLease(runID, r.OwnerInstanceID, r.Generation)
+			}
+			return nil
+		}
 	}
 	wf := workflowForRun(e.repo, r)
 	var routeDecision *domain.RouteDecision
@@ -324,6 +346,10 @@ func (e *Engine) pass(runID, nodeID, humanContext string, expected ...NodeExpect
 }
 
 func (e *Engine) Reject(runID string, req domain.RejectRequest, expected ...NodeExpectation) error {
+	return e.RejectAs(0, runID, req, expected...)
+}
+
+func (e *Engine) RejectAs(actor int64, runID string, req domain.RejectRequest, expected ...NodeExpectation) error {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
 	r, ok := e.repo.RunState(runID)
@@ -345,6 +371,11 @@ func (e *Engine) Reject(runID string, req domain.RejectRequest, expected ...Node
 	}
 	if err := forbidClosedGongfengIssue(e.repo, r); err != nil {
 		return err
+	}
+	if actor > 0 || gatePolicyFor(r, req.NodeID) != nil && r.Nodes[req.NodeID] != nil && r.Nodes[req.NodeID].Status == "waiting_approval" {
+		if _, err := e.gateVote(&r, req.NodeID, actor, "reject", strings.TrimSpace(req.Reason+" "+req.Context)); err != nil {
+			return err
+		}
 	}
 	wf := workflowForRun(e.repo, r)
 	target := req.TargetID
@@ -414,7 +445,7 @@ func (e *Engine) Reject(runID string, req domain.RejectRequest, expected ...Node
 	appendControlTelemetry(&r, req.NodeID, "gate.rejected", fmt.Sprintf("打回到 %s：%s", target, req.Reason))
 	r.Status = "running"
 	e.cancelLiveChildRuns(stale)
-	if err := e.persistControlDecision(runID, r, len(expected) > 0); err != nil {
+	if err := e.persistControlDecision(runID, r, actor > 0 || len(expected) > 0); err != nil {
 		return err
 	}
 	e.cancelNodeExecutions(runID, interrupted)

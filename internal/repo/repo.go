@@ -148,6 +148,7 @@ type RunsRepo struct {
 // RunnersRepo owns the CLI runner registry, runner tasks and runner events.
 type RunnersRepo struct {
 	*deps
+	users    *UsersRepo
 	projects *ProjectsRepo
 }
 
@@ -223,7 +224,7 @@ func newStore(db *gorm.DB) *Store {
 	s.CatalogRepo = &CatalogRepo{deps: d, projects: s.ProjectsRepo, notifications: s.NotificationsRepo}
 	s.IssuesRepo = &IssuesRepo{deps: d, projects: s.ProjectsRepo, users: s.UsersRepo, tasks: s.TasksRepo}
 	s.NotificationsRepo.issues = s.IssuesRepo
-	s.RunnersRepo = &RunnersRepo{deps: d, projects: s.ProjectsRepo}
+	s.RunnersRepo = &RunnersRepo{deps: d, projects: s.ProjectsRepo, users: s.UsersRepo}
 	s.RunsRepo = &RunsRepo{deps: d, assistant: s.AssistantRepo, issues: s.IssuesRepo, catalog: s.CatalogRepo, runners: s.RunnersRepo, notifications: s.NotificationsRepo}
 	s.DeliveryRepo = &DeliveryRepo{deps: d, issues: s.IssuesRepo, tasks: s.TasksRepo, catalog: s.CatalogRepo, runs: s.RunsRepo}
 	s.InsightsRepo = &InsightsRepo{deps: d}

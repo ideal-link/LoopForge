@@ -120,12 +120,21 @@ func (r *RunnersRepo) RunnersForUser(userID int64, projectID string) []RunnerPro
 // SetRunnerSharedProjects replaces the grant list and clears preferences for
 // revoked projects in the same transaction.
 func (r *RunnersRepo) SetRunnerSharedProjects(id string, userID int64, projectIDs []string) error {
+	return r.SetRunnerProjectGrants(id, userID, projectIDs, nil)
+}
+
+func (r *RunnersRepo) SetRunnerProjectGrants(id string, userID int64, projectIDs, logins []string) error {
 	projectIDs = append([]string(nil), projectIDs...)
 	for i, id := range projectIDs {
 		projectIDs[i] = strings.TrimSpace(id)
 	}
 	slices.Sort(projectIDs)
 	projectIDs = slices.Compact(projectIDs)
+	for _, p := range logins {
+		if p == "" || !slices.Contains(projectIDs, p) {
+			return ErrRunnerProjectDenied
+		}
+	}
 	for _, projectID := range projectIDs {
 		if _, writable := r.writableRunnerProject(projectID, userID); !writable {
 			return ErrRunnerProjectDenied
@@ -140,8 +149,9 @@ func (r *RunnersRepo) SetRunnerSharedProjects(id string, userID int64, projectID
 			return ErrRunnerShareForbidden
 		}
 		if err := tx.Model(&runnerRow{}).Where("id = ?", id).Updates(map[string]any{
-			"shared_project_ids": jsonBytes(projectIDs),
-			"updated_at":         time.Now().UTC(),
+			"shared_project_ids":      jsonBytes(projectIDs),
+			"codex_login_project_ids": jsonBytes(logins),
+			"updated_at":              time.Now().UTC(),
 		}).Error; err != nil {
 			return err
 		}

@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS library_entries (
+ scope VARCHAR(200) NOT NULL, doc_id CHAR(32) NOT NULL, version INT NOT NULL,
+ title VARCHAR(180) NOT NULL, folder VARCHAR(240) NOT NULL, category VARCHAR(20) NOT NULL,
+ origin VARCHAR(400) NOT NULL, body MEDIUMTEXT NOT NULL, filename VARCHAR(255) NOT NULL,
+ original LONGBLOB, file_version INT NOT NULL, verified BOOLEAN NOT NULL, archived BOOLEAN NOT NULL,
+ editor VARCHAR(191) NOT NULL, created_at DATETIME(3) NOT NULL,
+ PRIMARY KEY(scope,doc_id,version)
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;

@@ -40,6 +40,9 @@ type RunnerLoad struct {
 }
 
 type PlatformRunnerStatus struct {
+	CodexAccount    *Runner     `json:"codexAccount,omitempty"`
+	CanShareCodex   bool        `json:"canShareCodex,omitempty"`
+	CodexShared     bool        `json:"codexShared,omitempty"`
 	Name            string      `json:"name"`
 	Status          string      `json:"status"`
 	RunLimit        int         `json:"runLimit"`
@@ -322,7 +325,9 @@ type Runner struct {
 	// personal 执行器 page lists machines by owner.
 	OwnerUserID int64 `json:"ownerUserId,omitempty"`
 	// SharedProjectIDs holds the projects granted use of this machine by its owner.
-	SharedProjectIDs []string `json:"sharedProjectIds,omitempty"`
+	SharedProjectIDs     []string `json:"sharedProjectIds,omitempty"`
+	CodexLoginProjectIDs []string `json:"codexLoginProjectIds,omitempty"`
+	SharedCodexLogin     bool     `json:"sharedCodexLogin,omitempty"` // response only, scoped to the current project
 	// LoginModels contains the machine owner's saved account-login catalogs by CLI.
 	LoginModels      map[string][]CLIModel `json:"loginModels,omitempty"`
 	SessionTokenHash string                `json:"-"`
@@ -469,6 +474,11 @@ func (r Runner) RuntimeAuthMode(provider string) string {
 		return RuntimeAuthPersonal
 	}
 	return RuntimeAuthLocal
+}
+
+// SharesCodexLogin requires a separate membership check for the current actor.
+func (r Runner) SharesCodexLogin(projectID, provider string) bool {
+	return provider == "codex" && r.SharedWithProject(projectID) && slices.Contains(r.CodexLoginProjectIDs, projectID) && r.SupportsProvider(provider) && r.RuntimeAuthMode(provider) == RuntimeAuthLocal
 }
 
 // RuntimeAuthModeForUser keeps a user-bound machine's account login with its owner.

@@ -198,7 +198,7 @@ const runnerCLILabels={'claude-code':'Claude Code','codex':'Codex','codebuddy':'
 // Getters: the page language is read when the copy is shown, not when this file loads.
 const runnerAuthLabel={get local(){return lfT('账号登录','Account login')},personal:'API Key'};
 const runnerAuthDescription={
-  get local(){return lfT('Claude Code、Codex 和 Antigravity 可以使用运行 Runner 的系统账号在这台机器上的已有登录，对话与 LOOP 的 native、Docker 沙箱均可复用。共享对话中，只有机器所有者发言时会使用此登录。','Claude Code, Codex and Antigravity can reuse the login of the system user running the Runner, in both native and Docker sandboxes for chats and LOOPs. In a shared chat, that login applies to messages from the machine owner.')},
+  get local(){return lfT('Claude Code、Codex 和 Antigravity 可以使用运行 Runner 的系统账号在这台机器上的已有登录，对话与 LOOP 的 native、Docker 沙箱均可复用。默认仅所有者可用。可在共享项目中单独授权 Codex 登录。','Claude Code, Codex and Antigravity can reuse the login of the system user running the Runner, in both native and Docker sandboxes for chats and LOOPs. Only the owner uses this login unless Codex access is explicitly granted to a project.')},
   get personal(){return lfT('读取「个人配置」中保存的 API Key。对话使用当前发言人的 Key，LOOP 使用运行责任人的 Key。Antigravity 的 Gemini API Key 按 API 单独计费。','Uses the API Key saved in Personal settings. Chats use the current speaker\'s key; LOOPs use the run owner\'s key. Antigravity\'s Gemini API Key is billed separately per API call.')},
 };
 const runnerOSLabels={darwin:'macOS',linux:'Linux',windows:'Windows'};
@@ -221,7 +221,7 @@ function runnerRuntimeAuthMode(runtime){
 }
 function runnerAuthHTML(runtime,key,busy,shared){
   const supportsLogin=runnerRuntimeSupportsLogin(runtime);
-  const mode=shared?'personal':runnerAuthChanges.get(key)||runnerRuntimeAuthMode(runtime);
+  const mode=shared?runnerRuntimeAuthMode(runtime):runnerAuthChanges.get(key)||runnerRuntimeAuthMode(runtime);
   const missing=mode==='personal'&&!runnerPersonalCredentialConfigured(runtime.provider);
   const title=missing?` title="${lfT('请在个人配置中填写 API Key','Enter an API Key in Personal settings')}"`:'';
   if(!shared&&supportsLogin)return `<select class="runner-auth-select${mode==='personal'?' is-personal':''}" data-runner-auth="${escapeHTML(key)}" aria-label="${runnerCLILabels[runtime.provider]} ${lfT('认证方式','authentication')}"${title} ${busy?'disabled':''}>
@@ -337,13 +337,15 @@ function platformRunnerCardHTML(runner,isDefault,canSetDefault){
       <span class="runner-machine-icon" aria-hidden="true">${huiIcon('server')}</span>
       <div class="runner-card-title">
         <div class="runner-card-name"><b title="${name}">${name}</b><span class="runner-tag">${lfT('平台自带','Built-in')}</span>${isDefault?`<span class="runner-tag default">${lfT('此项目默认','Project default')}</span>`:''}</div>
-        ${runnerLoadHTML(runner)}
+        ${runner.codexAccount?'<span class="runner-tag">'+lfT('Codex 已登录','Codex signed in')+'</span>':''}
+      ${runnerLoadHTML(runner)}
       </div>
     </div>
     <div class="runner-platform-controls">
       ${runnerStatusLabel(runner.status)}
       <span class="runner-platform-sep" aria-hidden="true"></span>
       ${limit}
+      ${runner.canShareCodex ? `<label><input type="checkbox" data-platform-codex ${runner.codexShared?'checked':''}> ${lfT('向本项目共享 Codex 登录','Share Codex login with this project')}</label>` : ''}
       ${runnerPrivilegedSandboxHTML(runner,runner.canEditLimit,true)}
       ${canSetDefault?`<button type="button" class="button small ${isDefault?'ghost':'hui-btn-soft'}" data-runner-platform-default>${isDefault?'清除项目默认':'设为项目默认'}</button>`:''}
     </div>
@@ -460,6 +462,16 @@ function renderRunnersView(){
   if(platformSection&&platformHost){
     platformSection.hidden=!platform;
     platformHost.innerHTML=platform?platformRunnerCardHTML(platform,projectMode==='platform',canSetMode):'';
+    const toggle=platformHost.querySelector('[data-platform-codex]');
+    if(toggle)toggle.onchange=async()=>{
+      const enabled=toggle.checked;
+      toggle.disabled=true;
+      try{
+        if(enabled&&!await afConfirm({title:lfT('共享 Codex 登录','Share Codex login'),message:lfT('项目可写成员在平台机器上使用 Codex 将消耗你的账号额度。','Project writers will use your Codex quota on the platform machine.'),confirmText:lfT('共享','Share')})) return;
+        await api('/api/runners/platform/codex-sharing',{method:'PUT',body:JSON.stringify({projectId,enabled})});
+        toast(lfT('平台登录授权已更新','Platform login access updated'),'ok');
+      }catch(err){toast(err.message,'err')}finally{await refreshRunners(true)}
+    };
   }
   const runnerCards=runners.map(r=>{
     const isDefault=r.id===defaultId;
@@ -640,10 +652,10 @@ async function editRunnerWorkspaceRoot(runnerId){
 async function editRunnerSharing(runner){
   const projects=(state.data.projects||[]).filter(runnerProjectWritable);
   const shared=new Set(runner.sharedProjectIds||[]);
-  const projectIds=await afOpenDialog(modal=>{
+  const sharing=await afOpenDialog(modal=>{
     $('#confirmTitle').innerHTML=`${lfT('共享','Share')} <span data-i18n-data>${escapeHTML(runner.name||runner.id)}</span>`;
     $('#confirmMessage').textContent=projects.length
-      ?lfT('所选项目的可写成员可以在这台机器上运行代码，执行时使用各自的凭据。','Members with write access to the selected projects can run code on this machine, each with their own credentials.')
+      ?lfT('项目可写成员可以运行代码。勾选共享 Codex 登录后，他们的对话和 LOOP 将使用这台机器的 Codex 账号并消耗其额度。','Project writers can run code. Sharing Codex login lets their chats and LOOPs use this account and its quota.')
       :lfT('加入项目并获得写权限后，即可共享这台机器。','Join a project with write access to share this machine with it.');
     const ok=$('#confirmOkBtn');
     ok.textContent='保存';
@@ -653,16 +665,28 @@ async function editRunnerSharing(runner){
     const fields=document.createElement('fieldset');
     fields.className='runner-share-projects';
     fields.setAttribute('aria-label',lfT('共享项目','Shared projects'));
-    fields.innerHTML=projects.map(p=>`<label><input type="checkbox" value="${escapeHTML(p.id)}" ${shared.has(p.id)?'checked':''}> <span data-i18n-data>${escapeHTML(p.name||p.id)}</span></label>`).join('');
+    const grants=new Set(runner.codexLoginProjectIds||[]);
+    fields.innerHTML=projects.map(p=>{
+      const id=escapeHTML(p.id);
+      return `<div><label><input type="checkbox" data-machine value="${id}" ${shared.has(p.id)?'checked':''}> <span data-i18n-data>${escapeHTML(p.name||p.id)}</span></label>
+        <label><input type="checkbox" data-login value="${id}" ${grants.has(p.id)&&shared.has(p.id)?'checked':''} ${shared.has(p.id)?'':'disabled'}> ${lfT('共享 Codex 本机登录','Share Codex account login')}</label></div>`;
+    }).join('');
+    fields.addEventListener('change',event=>{
+      if(!event.target.matches('[data-machine]'))return;
+      const login=event.target.closest('div').querySelector('[data-login]');
+      login.disabled=!event.target.checked;
+      if(login.disabled)login.checked=false;
+    });
     if(projects.length)modal.querySelector('.confirm-modal-footer').before(fields);
     return {focus:fields.querySelector('input')||ok,value:accepted=>{
       fields.remove();
-      return accepted?[...fields.querySelectorAll('input:checked')].map(input=>input.value):null;
+      const checked=selector=>[...fields.querySelectorAll(selector)].map(input=>input.value);
+      return accepted?{projectIds:checked('[data-machine]:checked'),codexLoginProjectIds:checked('[data-login]:checked:not(:disabled)')}:null;
     }};
   });
-  if(!projectIds)return;
+  if(!sharing)return;
   try{
-    await api(`/api/runners/${encodeURIComponent(runner.id)}/shared-projects`,{method:'PUT',body:JSON.stringify({projectIds})});
+    await api(`/api/runners/${encodeURIComponent(runner.id)}/shared-projects`,{method:'PUT',body:JSON.stringify(sharing)});
     toast(lfT('已更新共享项目','Shared projects updated'),'ok');
     await refreshRunners(true);
   }catch(err){toast(err.message,'err')}

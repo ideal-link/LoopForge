@@ -1154,6 +1154,9 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 					warnMCPSkipped(warning)
 				}
 			}
+			if !current.ExecutionContext.IsEvolutionReplay() {
+				prompt = e.repo.ProjectLibraryContext(current.ExecutionContext.ProjectID, current.ExecutionContext.ResponsibleUserID, prompt) + prompt
+			}
 			options := runtime.InvocationOptions{Language: current.ExecutionContext.Language, LocalizeBuiltinAssets: wf.Generic, RunID: runID, NodeID: node.ID, ResumeSessionID: resumeSessionID, Repositories: current.RepositoryContexts()}
 			if ex.Kind == "codex" {
 				options.CodexContextWindow = runtime.CodexModelContextWindow(sb.credentialSnapshot().Codex.Models, ex.Model)
@@ -1200,6 +1203,10 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			}
 			if bindErr != nil {
 				return "", bindErr
+			}
+			if ex.Kind == "codex" && localCodexForRun(e.repo, current.ExecutionContext).ID != "" {
+				options.RunnerLogin = true
+				options.CodexContextWindow = 0
 			}
 			result, runErr := e.runner.Run(ctx, sb, invocationID, ex, agent, boundAssets, prompt, options, sink)
 			if ex.Kind == "codebuddy" && ctx.Err() == nil {

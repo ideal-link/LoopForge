@@ -290,7 +290,7 @@ func (h *assistantHandlers) handleBotCardAction(ctx context.Context, bot domain.
 	note := botChannelName(bot) + "操作，平台账号：" + user.LoginName + "，发送者：" + h.botSenderNote(bot, item)
 	switch item.Action {
 	case "approve":
-		err = h.engine.Approve(delivery.RunID, delivery.NodeID, note, expected)
+		err = h.engine.ApproveAs(user.ID, delivery.RunID, delivery.NodeID, note, expected)
 	case "retry":
 		err = h.engine.Retry(delivery.RunID, delivery.NodeID, note, note, expected)
 	case "pass":
@@ -300,14 +300,14 @@ func (h *assistantHandlers) handleBotCardAction(ctx context.Context, bot domain.
 	case "resume":
 		err = h.engine.ResumePaused(delivery.RunID, note, expected)
 	case "reject":
-		err = h.engine.Reject(delivery.RunID, domain.RejectRequest{NodeID: delivery.NodeID, Reason: note}, expected)
+		err = h.engine.RejectAs(user.ID, delivery.RunID, domain.RejectRequest{NodeID: delivery.NodeID, Reason: note}, expected)
 	default:
 		return "此按钮已处理，请查看最新消息。", nil
 	}
 	if err != nil {
 		return "操作未完成，请在平台查看当前运行状态。", nil
 	}
-	done := fmt.Sprintf("「%s」操作已完成：%s。", delivery.SourceName, map[string]string{"approve": "确认通过，继续流程", "retry": "重试当前节点", "pass": "手动通过节点", "decline": "不再重试", "resume": "继续运行", "reject": "退回上游"}[item.Action])
+	done := fmt.Sprintf("「%s」操作已完成：%s。", delivery.SourceName, map[string]string{"approve": "已提交审批", "retry": "重试当前节点", "pass": "手动通过节点", "decline": "不再重试", "resume": "继续运行", "reject": "退回上游"}[item.Action])
 	if conv.ChatType == "group" {
 		done += "操作人：" + botinteraction.DisplayName(user) + "。"
 	}

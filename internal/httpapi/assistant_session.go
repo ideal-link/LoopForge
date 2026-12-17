@@ -593,7 +593,7 @@ func (h *assistantHandlers) session(c *gin.Context) {
 			if engine == assistantEngineCodeBuddy {
 				editor, _, _ = h.assistantChatUser(editor)
 			}
-			loginRunner := h.assistantLoginRunner(current.ID, conv.ExecutionTarget, engine)
+			loginRunner := h.assistantLoginRunner(current.ID, conv.ExecutionTarget, engine, conv.ProjectID)
 			if _, err := h.resolveAssistantTurnModel(c.Request.Context(), editor, model, conv.Effort, loginRunner); err != nil {
 				c.JSON(400, gin.H{"error": err.Error()})
 				return

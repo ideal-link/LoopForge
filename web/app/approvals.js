@@ -1,5 +1,38 @@
 // ================= 待办验收 =================
-function waitingNodeId(run){return run.status==='queued'?undefined:Object.keys(run.nodes||{}).find(id=>run.nodes[id]?.status==='waiting_approval')}
+function gateExpected(n){
+  return n&&{status:n.status,attempt:n.attempt||0,reworkCount:n.reworkCount||0};
+}
+function gateAssignedToMe(nr){
+  const review=nr?.gateReview;
+  return !review||(!review.block&&(review.pending||[]).includes(Number(state.currentUser?.id)));
+}
+function gateInboxMatch(run,uid){
+  const waiting=Object.values(run.nodes||{}).filter(n=>n?.status==='waiting_approval');
+  const rid=Number(run.executionContext?.responsibleUserId||0);
+  if(!waiting.length)return !rid||rid===uid;
+  return waiting.some(n=>n.gateReview?gateAssignedToMe(n):!rid||rid===uid);
+}
+function waitingNodeId(run){
+  if(run.status==='queued')return;
+  const ids=Object.keys(run.nodes||{}).filter(id=>run.nodes[id]?.status==='waiting_approval');
+  return ids.find(id=>run.nodes[id].gateReview&&gateAssignedToMe(run.nodes[id]))||ids.find(id=>!run.nodes[id].gateReview)||ids[0];
+}
+function gateHistoryHTML(nr){
+  if(!nr?.gateVotes?.length)return '';
+  return '<details class="gate-history"><summary>审批记录 · '+nr.gateVotes.length+'</summary>'+nr.gateVotes.map(v=>
+    `<p data-i18n-data><b>${escapeHTML(v.login)}</b> · 第 ${v.round||1} 轮 · ${v.action==='approve'?'通过':'退回'} · ${new Date(v.at).toLocaleString()}<br>${escapeHTML(v.note||'')}</p>`).join('')+'</details>';
+}
+function gateReviewHTML(nr){
+  const v=nr?.gateReview;
+  if(!v)return '';
+  const names=ids=>(ids||[]).map(id=>escapeHTML(v.names?.[id]||id)).join('、');
+  const source={responsible:'流程负责人',initiator:'流程发起人',owner:'项目负责人',users:'指定人员',positions:'指定岗位'}[v.source];
+  const labels=(nr.gatePolicy?.positions||[]).map(escapeHTML).join('、');
+  return `<div class="gate-assignment" data-i18n-data><b>${source}${labels?' · '+labels:''} · ${v.mode==='all'?'会签':'或签'}</b>
+    ${v.approved?.length?'<p>已签　'+names(v.approved)+'</p>':''}
+    ${v.pending?.length?'<p>待签　'+names(v.pending)+'</p>':''}
+    ${v.block?'<p role="alert">'+escapeHTML(v.block)+'</p>':''}${gateHistoryHTML(nr)}</div>`;
+}
 function turnsExhausted(nr){
   if(nr?.recoveryState)return nr.recoveryState==='retry_decision_required';
   return /max turns|轮次用尽|是否重试/i.test(`${nr?.error||''} ${nr?.activity||''}`);
@@ -26,13 +59,13 @@ function reworkTarget(node,nodes,workflow){
 }
 function queuedRunActionBlocked(runId){if(cachedRun(runId)?.status!=='queued')return false;toast(lfT('运行正在排队，请先取消排队','This run is queued — cancel the queue first'),'err');return true}
 function waitingActionButtons(runId,nodeId,nr,node,nodes,run=cachedRun(runId),small=true){
-  if(!runAcceptsApproval(run)||nr?.status!=='waiting_approval'||runRecoveryKind(nr))return '';
+  if(!gateAssignedToMe(nr)||!runAcceptsApproval(run)||nr?.status!=='waiting_approval'||runRecoveryKind(nr))return '';
   const size=small?' small':'';
   if(turnsExhausted(nr))return `<button class="button primary${size}" data-retry-node="${escapeHTML(runId)}" data-node="${escapeHTML(nodeId)}">重试本节点</button><button class="button danger-outline${size}" data-decline-retry="${escapeHTML(runId)}" data-node="${escapeHTML(nodeId)}">不重试</button>`;
   const target=reworkTarget(node,nodes,run?.workflowSnapshot);
   const rework=target?`<button class="button ghost${size}" data-reject="${escapeHTML(runId)}" data-node="${escapeHTML(nodeId)}" data-target="${escapeHTML(target.id)}" data-target-name="${escapeHTML(target.name)}" data-i18n-data>${lfT('退回上游「'+escapeHTML(target.name)+'」并重跑后续','Send back to “'+escapeHTML(target.name)+'” and rerun downstream')}</button>`:'';
   const retryLabel=isScriptWorkflowNode(node)?'重试当前节点':'补充信息，重跑当前节点';
-  return `<button class="button primary${size}" data-approve="${escapeHTML(runId)}" data-node="${escapeHTML(nodeId)}">确认通过，继续下游</button><button class="button ghost${size}" data-retry-node="${escapeHTML(runId)}" data-node="${escapeHTML(nodeId)}">${retryLabel}</button>${rework}`;
+  return `<button class="button primary${size}" data-approve="${escapeHTML(runId)}" data-node="${escapeHTML(nodeId)}"> ${nr.gateReview?.mode==='all'&&nr.gateReview.pending?.length>1?'签署通过':'确认通过，继续下游'}</button><button class="button ghost${size}" data-retry-node="${escapeHTML(runId)}" data-node="${escapeHTML(nodeId)}">${retryLabel}</button>${rework}`;
 }
 // approvalWaitReason 说明人工门禁为什么停下：哪些上一步已完成待检查、确认后继续哪一步、
 // 不通过打回到哪一步，以及节点配置的「确认要求」。中文与 internal/domain/approval_reason.go、
@@ -152,7 +185,7 @@ function approvalQuestionHTML(nr,run,node){
   const summary=String(gate?.summary||'').trim();
   const items=(gate?.findings||[]).map(f=>String(f.title||'').trim()).filter(Boolean);
   const why=!question&&!summary&&!items.length&&node?.type==='approval'?approvalWaitReason(run,node.id):'';
-  return `<div class="approval-question">
+  return `<div class="approval-question">${gateReviewHTML(nr)}
     ${question?`<b data-i18n-data>${lfT('需要你确认','Your decision is needed')}</b><p data-i18n-data>${escapeHTML(question)}</p>`:''}
     ${summary&&summary!==question?`<div class="approval-summary"><b data-i18n-data>${lfT('结果摘要','Result summary')}</b><p data-i18n-data>${escapeHTML(summary)}</p></div>`:''}
     ${items.length?`<div><b data-i18n-data>${lfT('待答事项','Items to answer')}</b><ul class="callout-findings" data-i18n-data>${items.map(item=>`<li>${escapeHTML(item)}</li>`).join('')}</ul></div>`:''}
@@ -162,6 +195,7 @@ function approvalQuestionHTML(nr,run,node){
   </div>`;
 }
 function approvalActionScopeHTML(nr,node){
+  if(nr?.gateReview?.mode==='all')return '<p class="approval-action-scope">全部待签人通过后才会继续。退回返工后需要重新会签。</p>';
   const note=turnsExhausted(nr)
     ? lfT('重试会重新执行此步骤。选择不重试会将其标记为失败。','Retry runs this step again. Declining marks it as failed.')
     : isScriptWorkflowNode(node)
@@ -250,15 +284,15 @@ async function checkApprovalReminders(){
   if(!approvalRemindersEnabled(key)||approvalReminderInFlight)return;
   approvalReminderInFlight=true;
   try{
-    const runs=await api('/api/runs?responsible=me',{silent:true});
+    const runs=await api('/api/runs?inbox=me',{silent:true});
     if(key!==approvalReminderPreferenceKey()||!approvalRemindersEnabled(key))return;
     const seen=new Map(JSON.parse(localStorage.getItem(key+'.seen')||'[]'));
     const waiting=new Map();
     let newlyPending=0,overdue=0;
     for(const run of runs||[]){
       const nodeId=waitingNodeId(run);
-      if(run.status!=='waiting'||run.kind==='workspace'||run.workflowSnapshot?.collaborationMode==='group'||
-        run.workflowId==='scheduled-baseline-align'||Number(run.executionContext?.responsibleUserId)!==Number(state.currentUser.id)||
+      if(!['waiting','running'].includes(run.status)||run.kind==='workspace'||run.workflowSnapshot?.collaborationMode==='group'||
+        run.workflowId==='scheduled-baseline-align'||!gateInboxMatch(run,Number(state.currentUser.id))||
         !nodeId||run.pauseRequested||!canDecideRun(run))continue;
       const node=run.nodes[nodeId];
       const marker=JSON.stringify([run.id,nodeId,node.attempt,node.reworkCount]);
@@ -672,7 +706,7 @@ function bindWaitingActions(root){
 }
 function approvalItems(){
   const waiting=scopedRuns((state.data.runs||[]).filter(r=>{
-    if(r.status!=='waiting')return false;
+    if(r.status!=='waiting'&&!(r.status==='running'&&Object.values(r.nodes||{}).some(n=>n?.gateReview)))return false;
     // Workspaces and retired groups never request LOOP approval.
     if(r.kind==='workspace'||r.workflowSnapshot?.collaborationMode==='group')return false;
     // 基线对齐不再等人确认：不进「待我确认」，由引擎自动合入。
@@ -682,7 +716,7 @@ function approvalItems(){
   // 登录用户只看分派给自己的流程；responsibleUserId 为 0 的历史/无主流程对所有人可见，
   // 避免升级后旧数据被藏没（可用新增的「取消流程」清理）。
   if(!uid)return waiting;
-  return waiting.filter(r=>{const rid=Number(r.executionContext?.responsibleUserId||0);return rid===0||rid===uid});
+  return waiting.filter(r=>gateInboxMatch(r,uid));
 }
 // /api/bootstrap 不带 runs，首屏单独拉一次，否则徽标要等进了「待我确认」才出现。
 async function preloadApprovalBadge(){try{const runs=await api('/api/runs',{silent:true});if(Array.isArray(runs)){state.data.runs=runs;updateApprovalBadge()}}catch{}}
@@ -690,8 +724,8 @@ async function cancelRunFlow(runId){
   if(!await afConfirm({title:'取消流程确认',message:'确定取消该流程？取消后将不再出现在待我确认列表，对应需求可重新派发。',confirmText:'确认取消',isDanger:true}))return;
   try{await api(`/api/runs/${encodeURIComponent(runId)}/cancel`,{method:'POST'});toast('流程已取消','ok');await renderApprovals()}catch(e){toast(e.message,'err')}
 }
-async function approveRun(runId,nodeId,fromEl){if(queuedRunActionBlocked(runId))return;const run=cachedRun(runId),node=run?.nodes?.[nodeId];if(!runAcceptsApproval(run)||(node&&(node.status!=='waiting_approval'||runRecoveryKind(node)||turnsExhausted(node))))return toast(lfT('当前节点需要恢复或已经处理。请刷新运行。','This step needs recovery or has already been handled. Refresh the run.'),'err');try{await api(`/api/runs/${encodeURIComponent(runId)}/approve`,{method:'POST',body:JSON.stringify(withHumanContext({nodeId,context:readHumanContext(fromEl)}))});toast('已批准，流程继续','ok');await renderApprovals();if(state.drawerOpen&&state.issueDetailData?.issue)openIssueDetail(state.issueDetailData.issue.id,'sop')}catch(e){toast(e.message,'err')}}
-async function rejectRun(runId,nodeId,fromEl){if(queuedRunActionBlocked(runId))return;const target=String(fromEl?.dataset?.target||'').trim(),targetName=String(fromEl?.dataset?.targetName||target).trim();if(!target)return toast(lfT('当前节点没有配置上游返工目标','This step has no upstream step to send work back to'),'err');const reason=await afPrompt({title:lfT(`退回上游「${targetName}」重做`,`Send work back to “${targetName}”`),titleData:true,message:lfT(`将重置「${targetName}」及其全部下游节点。请输入返工原因：`,`This resets “${targetName}” and everything after it. Enter the reason:`),messageData:true,defaultValue:lfT('验证未通过，请上游修复后重新提交','Verification failed — fix it upstream and resubmit')});if(reason===null||reason===undefined)return;try{await api(`/api/runs/${runId}/reject`,{method:'POST',body:JSON.stringify(withHumanContext({nodeId,targetId:target,reason,context:readHumanContext(fromEl)}))});toast(lfT(`已退回「${targetName}」，开始重跑后续流程`,`Sent back to “${targetName}”. Rerunning downstream`),'ok',undefined,{data:true});await renderApprovals();if(state.drawerOpen&&state.issueDetailData?.issue)openIssueDetail(state.issueDetailData.issue.id,'sop')}catch(e){toast(e.message,'err')}}
+async function approveRun(runId,nodeId,fromEl){if(queuedRunActionBlocked(runId))return;const run=cachedRun(runId),node=run?.nodes?.[nodeId];if(!runAcceptsApproval(run)||(node&&(node.status!=='waiting_approval'||runRecoveryKind(node)||turnsExhausted(node))))return toast(lfT('当前节点需要恢复或已经处理。请刷新运行。','This step needs recovery or has already been handled. Refresh the run.'),'err');try{await api(`/api/runs/${encodeURIComponent(runId)}/approve`,{method:'POST',body:JSON.stringify(withHumanContext({nodeId,expected:gateExpected(node),context:readHumanContext(fromEl)}))});toast('已提交审批','ok');await renderApprovals();if(state.drawerOpen&&state.issueDetailData?.issue)openIssueDetail(state.issueDetailData.issue.id,'sop')}catch(e){toast(e.message,'err')}}
+async function rejectRun(runId,nodeId,fromEl){if(queuedRunActionBlocked(runId))return;const expected=gateExpected(cachedRun(runId)?.nodes?.[nodeId]);const target=String(fromEl?.dataset?.target||'').trim(),targetName=String(fromEl?.dataset?.targetName||target).trim();if(!target)return toast(lfT('当前节点没有配置上游返工目标','This step has no upstream step to send work back to'),'err');const reason=await afPrompt({title:lfT(`退回上游「${targetName}」重做`,`Send work back to “${targetName}”`),titleData:true,message:lfT(`将重置「${targetName}」及其全部下游节点。请输入返工原因：`,`This resets “${targetName}” and everything after it. Enter the reason:`),messageData:true,defaultValue:lfT('验证未通过，请上游修复后重新提交','Verification failed — fix it upstream and resubmit')});if(reason===null||reason===undefined)return;try{await api(`/api/runs/${runId}/reject`,{method:'POST',body:JSON.stringify(withHumanContext({nodeId,expected,targetId:target,reason,context:readHumanContext(fromEl)}))});toast(lfT(`已退回「${targetName}」，开始重跑后续流程`,`Sent back to “${targetName}”. Rerunning downstream`),'ok',undefined,{data:true});await renderApprovals();if(state.drawerOpen&&state.issueDetailData?.issue)openIssueDetail(state.issueDetailData.issue.id,'sop')}catch(e){toast(e.message,'err')}}
 function approvalStatusBadgeHTML(paused){
   const [tone,icon,label]=paused?['neutral','pause','已暂停']:['warn','pending-review','待确认'];
   return `<span class="hui-badge" data-tone="${tone}" data-stage-icon="${icon}">${huiIcon(icon)}<span class="hui-badge-label">${label}</span></span>`;
@@ -712,7 +746,7 @@ function approvalNodeDef(r){
 function approvalSelectable(r){
   if(!r||r.status!=='waiting'||!runAcceptsApproval(r)||!canDecideRun(r))return false;
   const nodeId=waitingNodeId(r),nr=r.nodes?.[nodeId];
-  return !!nodeId&&nr?.status==='waiting_approval'&&!turnsExhausted(nr)&&!runRecoveryKind(nr);
+  return !!nodeId&&gateAssignedToMe(nr)&&nr?.status==='waiting_approval'&&!turnsExhausted(nr)&&!runRecoveryKind(nr);
 }
 function approvalSelectedRuns(items){
   const selection=approvalSelection();
@@ -762,7 +796,7 @@ async function batchApproveApprovals(){
   const passed=[],failed=[];
   for(const r of items){
     const nodeId=waitingNodeId(r);
-    try{await api(`/api/runs/${encodeURIComponent(r.id)}/approve`,{method:'POST',body:JSON.stringify({nodeId})});passed.push(approvalKey(r.id,nodeId))}
+    try{await api(`/api/runs/${encodeURIComponent(r.id)}/approve`,{method:'POST',body:JSON.stringify({nodeId,expected:gateExpected(r.nodes[nodeId])})});passed.push(approvalKey(r.id,nodeId))}
     catch(e){failed.push(approvalFailureLine(r,e))}
   }
   passed.forEach(key=>approvalSelection().delete(key));
@@ -783,7 +817,7 @@ async function batchRejectApprovals(){
   const rejected=[],failed=[];
   for(const {run,target} of withTarget){
     const nodeId=waitingNodeId(run);
-    try{await api(`/api/runs/${encodeURIComponent(run.id)}/reject`,{method:'POST',body:JSON.stringify({nodeId,targetId:target.id,reason:String(reason).trim()})});rejected.push(approvalKey(run.id,nodeId))}
+    try{await api(`/api/runs/${encodeURIComponent(run.id)}/reject`,{method:'POST',body:JSON.stringify({nodeId,expected:gateExpected(run.nodes[nodeId]),targetId:target.id,reason:String(reason).trim()})});rejected.push(approvalKey(run.id,nodeId))}
     catch(e){failed.push(approvalFailureLine(run,e))}
   }
   rejected.forEach(key=>approvalSelection().delete(key));
@@ -877,7 +911,7 @@ async function renderApprovals(background=false){
       }
     }catch(e){}
     return summary;
-  }))).filter(r=>r.status==='waiting');
+  }))).filter(r=>(r.status==='waiting'||r.status==='running')&&gateInboxMatch(r,Number(state.currentUser?.id)));
   $('#approvalLiveState').classList.toggle('active',items.length>0);
   const updated=$('#approvalLiveState [data-updated]');if(updated)updated.textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}`;
   updateApprovalBadge();

@@ -216,6 +216,9 @@ func (e *Engine) dispatchRunnerTask(ctx context.Context, runnerID string, run do
 	runner, _ := e.repo.Runner(runnerID)
 	authMode := sopRunnerAuthMode(run.ExecutionContext, runner, ex.Kind)
 	projectShare := runner.OwnerUserID > 0 && runner.OwnerUserID != run.ExecutionContext.ResponsibleUserID
+	if projectShare && authMode == domain.RuntimeAuthLocal && (!runner.SharesCodexLogin(run.ExecutionContext.ProjectID, ex.Kind) || !e.repo.CanUseRunner(runner, run.ExecutionContext.ProjectID, run.ExecutionContext.ResponsibleUserID)) {
+		return "", errors.New("执行机器的项目登录授权已失效")
+	}
 	if run.ExecutionContext.IsEvolutionReplay() && authMode != domain.RuntimeAuthPersonal {
 		return "", errors.New("进化回放只允许个人模型 Key，不能使用执行机器的本机登录凭据")
 	}

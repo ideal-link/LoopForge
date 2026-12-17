@@ -33,7 +33,7 @@ type assistantHelperExecution struct {
 }
 
 func (h *assistantHandlers) helperExecutionContext(ctx context.Context, owner int64, projectID string, target *domain.AssistantExecutionTarget) context.Context {
-	if target == nil || target.RunnerID == "" {
+	if target == nil || (target.RunnerID == "" && (target.Pool != domain.ExecutionModeCloud || repo.PlatformCodexOwner() <= 0)) {
 		return ctx
 	}
 	return context.WithValue(ctx, assistantHelperExecutionKey{}, assistantHelperExecution{
@@ -43,6 +43,9 @@ func (h *assistantHandlers) helperExecutionContext(ctx context.Context, owner in
 
 func helperCLIExecution(ctx context.Context, root string, actorID int64, engine string) (func(context.Context, string, runtime.CommandSpec, runtime.RunCredentials, runtime.EventSink) (string, error), bool) {
 	bound, ok := ctx.Value(assistantHelperExecutionKey{}).(assistantHelperExecution)
+	if ok && bound.target.RunnerID == "" && (engine != "codex" || !bound.h.assistantUsesRunnerLogin(actorID, &bound.target, engine, bound.projectID)) {
+		return nil, false
+	}
 	if !ok {
 		return nil, false
 	}
@@ -51,7 +54,7 @@ func helperCLIExecution(ctx context.Context, root string, actorID int64, engine 
 		UserID: actorID, ProjectID: bound.projectID, ExecutionRunnerID: bound.target.RunnerID,
 		RuntimeMode: domain.AssistantModePlatform,
 	}
-	s.runnerLogin = bound.h.assistantUsesRunnerLogin(actorID, &bound.target, engine)
+	s.runnerLogin = bound.h.assistantUsesRunnerLogin(actorID, &bound.target, engine, bound.projectID)
 	return bound.h.conversationExecutor(s, root), s.runnerLogin
 }
 
@@ -188,6 +191,9 @@ func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root strin
 			req.SessionKey = key
 			req.Transient = s.transient
 			req.SourceRoot = root
+			if s.ExecutionRunnerID == "" && req.Operation == "start" && req.Command != nil && req.Command.RunnerLogin && (req.Command.Provider != "codex" || !h.repo.CanUsePlatformCodex(s.UserID, s.ProjectID) || !runtime.PlatformCodexReady()) {
+				return preDispatchError(errAssistantRunnerAccessRevoked)
+			}
 			if s.ExecutionRunnerID == "" {
 				forward := func(toolCtx context.Context, token string, body json.RawMessage) (json.RawMessage, error) {
 					bound, ok := agentToolSessions.get(token)
@@ -236,6 +242,9 @@ func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root strin
 				runner, runnerErr := h.conversationRunner(callCtx, s, checkAccess)
 				if runnerErr != nil {
 					return preDispatchError(runnerErr)
+				}
+				if req.Operation == "start" && req.Command != nil && req.Command.RunnerLogin && runner.OwnerUserID > 0 && runner.OwnerUserID != s.UserID && !runner.SharesCodexLogin(s.ProjectID, req.Command.Provider) {
+					return preDispatchError(errAssistantRunnerAccessRevoked)
 				}
 				if len(projectCredentialEnv) > 0 && !runner.SupportsProjectCredentials() {
 					return preDispatchError(&runtime.ConversationWorkspaceSetupError{Cause: fmt.Errorf("执行机器需升级至 %s 才能使用项目凭据", domain.RunnerVersionProjectCredentials)})

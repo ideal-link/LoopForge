@@ -294,7 +294,7 @@ func (h *assistantHandlers) approvalReviewer(req assistantRequest, user domain.U
 			return false
 		}
 		engine, _ := assistantModelEngine(model)
-		return h.assistantUsesRunnerLogin(user.ID, req.ExecutionTarget, engine)
+		return h.assistantUsesRunnerLogin(user.ID, req.ExecutionTarget, engine, req.ProjectID)
 	}
 	candidates := resolveApprovalReviewCandidatesForPrefs(req, user, prefs, true, hasRunnerLogin)
 	if len(candidates) == 0 && h != nil && h.review != nil {

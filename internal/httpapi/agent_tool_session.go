@@ -143,6 +143,8 @@ type AgentToolSession struct {
 }
 
 type agentReplyFile struct {
+	Stored     domain.AssistantAttachment
+	Owner      int64
 	Name       string
 	MimeType   string
 	Data       []byte
@@ -249,6 +251,9 @@ func (s *AgentToolSession) attachReplyFile(name, mimeType string, data []byte) e
 // per-turn cap meant for the model's own attachments; a role's collected
 // deliverables are bounded by its contract instead.
 func (s *AgentToolSession) addReplyFile(name, mimeType string, data []byte, limited bool) error {
+	return s.queueReplyFile(agentReplyFile{Name: name, MimeType: mimeType, Data: data}, limited)
+}
+func (s *AgentToolSession) queueReplyFile(next agentReplyFile, limited bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	files := 0
@@ -256,8 +261,9 @@ func (s *AgentToolSession) addReplyFile(name, mimeType string, data []byte, limi
 		if f.Screenshot {
 			continue
 		}
-		if f.Name == name {
-			s.replyFiles[i] = agentReplyFile{Name: name, MimeType: mimeType, Data: data}
+		if f.Name == next.Name {
+			f.discardStored()
+			s.replyFiles[i] = next
 			return nil
 		}
 		files++
@@ -265,7 +271,7 @@ func (s *AgentToolSession) addReplyFile(name, mimeType string, data []byte, limi
 	if limited && files >= agentReplyFileLimit {
 		return fmt.Errorf("每轮最多附 %d 个文件", agentReplyFileLimit)
 	}
-	s.replyFiles = append(s.replyFiles, agentReplyFile{Name: name, MimeType: mimeType, Data: data})
+	s.replyFiles = append(s.replyFiles, next)
 	return nil
 }
 

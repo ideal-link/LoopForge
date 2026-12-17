@@ -9,13 +9,14 @@ import (
 )
 
 type Project struct {
-	BusinessDomainID string `json:"businessDomainId,omitempty"`
-	ID               string `json:"id"`
-	Key              string `json:"key"`
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	Color            string `json:"color"`
-	WorkflowID       string `json:"workflowId,omitempty"`
+	Positions        map[string][]int64 `json:"positions,omitempty"`
+	BusinessDomainID string             `json:"businessDomainId,omitempty"`
+	ID               string             `json:"id"`
+	Key              string             `json:"key"`
+	Name             string             `json:"name"`
+	Description      string             `json:"description"`
+	Color            string             `json:"color"`
+	WorkflowID       string             `json:"workflowId,omitempty"`
 	// SOPPlaybooks are named requirement combos (e.g. 完整需求 / 仅后端).
 	// A requirement picks one; it does not inherit a single project-wide chain.
 	SOPPlaybooks []SOPPlaybook `json:"sopPlaybooks,omitempty"`
