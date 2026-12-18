@@ -1,3 +1,4 @@
+import "../../web/app/run-output.js";
 import React, {
   createContext,
   useContext,
@@ -542,6 +543,7 @@ const markdownComponents = {
 };
 const emptyAssets = [];
 export function RichContent({
+  runId = "",
   message,
   assets = emptyAssets,
   projectId = "",
@@ -620,12 +622,12 @@ export function RichContent({
       <Markdown
         remarkPlugins={plugins}
         components={markdownComponents}
-        urlTransform={markdownURL}
+        urlTransform={(url) => markdownURL(globalThis.loopRunOutputURL(runId, url))}
       >
         {displayText}
       </Markdown>
     ),
-    [plugins, displayText],
+    [plugins, displayText, runId],
   );
   return (
     <MarkdownAssets.Provider value={contextValue}>
@@ -1093,6 +1095,7 @@ export function ArtifactPreview({ artifact, knowledgeReads = [], attempt }) {
           <>
             <RichContent
               message={source}
+              runId={artifact.url?.match(/^\/api\/runs\/([\w-]+)\/artifacts\//)?.[1]}
               knowledgeReads={filteredReads}
               knowledgeSummary={artSummary}
               onCitationClick={handleCitationClick}

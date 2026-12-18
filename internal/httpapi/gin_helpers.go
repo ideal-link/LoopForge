@@ -230,6 +230,10 @@ func (w *gzipWriter) close() {
 
 func gzipMaybe() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/runs/") && strings.Contains(c.Request.URL.Path, "/outputs/") {
+			c.Next()
+			return
+		}
 		if c.Request.Method == http.MethodHead || strings.EqualFold(c.GetHeader("Upgrade"), "websocket") || !strings.Contains(c.GetHeader("Accept-Encoding"), "gzip") {
 			c.Next()
 			return

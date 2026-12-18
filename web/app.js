@@ -427,7 +427,7 @@ function highlightJSON(src){
 function renderMarkdown(md, options={}){
   if(!md)return '';
   const text=String(md).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const inline=text=>parseInlineMarkdown(text,options.images);
+  const inline=text=>parseInlineMarkdown(text,options.images,options.runId);
   const copyButton=options.copyCode===false?'':'<button type="button" class="md-code-copy">复制</button>';
   const lines=text.split('\n');
   const out=[];
@@ -589,7 +589,7 @@ function renderRequirementMarkdown(text){
   return renderMarkdown(text,{images:true,copyCode:false});
 }
 
-function parseInlineMarkdown(text, allowImages=false){
+function parseInlineMarkdown(text, allowImages=false,runId){
   if(allowImages){
     const parts=[];
     let offset=0;
@@ -616,7 +616,7 @@ function parseInlineMarkdown(text, allowImages=false){
   s=s.replace(/(^|[^A-Za-z0-9_])_([^_\n]+?)_(?![\w])/g, '$1<em>$2</em>');
   s=s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   s=s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, label, url)=>{
-    const cleanUrl=safeURL(url.trim());
+    const cleanUrl=safeURL(runId?globalThis.loopRunOutputURL(runId,url.trim()):url.trim());
     return `<a href="${escapeHTML(cleanUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   });
   return s.replace(/\u0000(\d+)\u0000/g,(match,i)=>`<code>${codeSpans[Number(i)]}</code>`);

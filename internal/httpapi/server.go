@@ -649,6 +649,8 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/runs/:id/workspace/diff", api.runs.runWorkspace)
 	g.GET("/api/runs/:id/workspace/search", api.runs.runWorkspace)
 	g.POST("/api/runs/:id/signals", api.runs.run)
+	g.GET("/api/runs/:id/outputs/*file", api.runs.runOutput)
+	g.HEAD("/api/runs/:id/outputs/*file", api.runs.runOutput)
 	g.GET("/api/runs/:id/artifacts/:name", api.runs.run)
 	g.POST("/api/runs/:id/approve", api.runs.run)
 	g.POST("/api/runs/:id/reject", api.runs.run)
@@ -782,6 +784,9 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	}
 	static, _ := fs.Sub(webassets.Files, ".")
 	g.NoRoute(func(c *gin.Context) {
+		if redirectLegacyOutput(c) {
+			return
+		}
 		// master(net/http ServeMux 前缀挂载) 时代每个实体同时注册了
 		// "/api/<entity>" 与 "/api/<entity>/" 两个模式，子树 handler 对
 		// 空/多段 id 的返回不一致（405 JSON / 404 text / 401 JSON）。gin

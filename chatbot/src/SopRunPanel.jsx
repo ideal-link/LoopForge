@@ -337,14 +337,14 @@ function NodeConversation({ run, node, definition, onPreview }) {
           className="node-message node-message-user"
           aria-label="收到的消息"
         >
-          {opening ? <RichContent message={opening} /> : null}
+          {opening ? <RichContent runId={run.id} message={opening} /> : null}
           {handoffs.map((source) => (
             <div className="node-handoff-message" key={source.id}>
               <span className="node-message-sender" data-i18n-skip="">
                 {source.name || source.id}
               </span>
               <RichContent
-                message={source.output}
+                runId={run.id} message={source.output}
                 knowledgeReads={source.knowledgeReads}
               />
             </div>
@@ -371,7 +371,7 @@ function NodeConversation({ run, node, definition, onPreview }) {
             key={item.key}
           >
             <RichContent
-              message={item.message}
+              runId={run.id} message={item.message}
               knowledgeReads={nodeReads}
               knowledgeSummary={nodeSummary}
               streaming={nodeLive}
