@@ -77,6 +77,7 @@ func (e browserEndpoint) dial(ctx context.Context) (cdpTransport, error) {
 
 // BrowserRunning reports whether this host already serves the run browser.
 func BrowserRunning(ctx context.Context, runID string) bool {
+	defer HoldBrowser(runID)()
 	_, ok := lookupBrowserEndpoint(ctx, runID)
 	return ok
 }
@@ -248,6 +249,7 @@ func (s *dockerSandbox) ensureBrowser(ctx context.Context, runID string, sink Ev
 	if err := s.ensureStarted(ctx); err != nil {
 		return domain.MCPServerDefinition{}, err
 	}
+	defer HoldBrowser(runID)()
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
 	image, err := browserImageName()
@@ -264,17 +266,31 @@ func (s *dockerSandbox) ensureBrowser(ctx context.Context, runID string, sink Ev
 		return domain.MCPServerDefinition{}, err
 	}
 	name := dockerBrowserContainerName(s.name)
-	out, inspectErr := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.State.Running}}|{{.Config.Image}}|{{index .Config.Labels \""+browserRunLabel+"\"}}", name).Output()
-	if inspectErr != nil || strings.TrimSpace(string(out)) != "true|"+image+"|"+runID {
+	out, inspectErr := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.State.Running}}|{{.Config.Image}}|{{index .Config.Labels \""+browserRunLabel+"\"}}|{{.Id}}|{{.State.Paused}}|{{.HostConfig.NanoCpus}}", name).Output()
+	parts := strings.Split(strings.TrimSpace(string(out)), "|")
+	if inspectErr == nil && len(parts) == 6 && parts[0] == "true" && parts[1] == image && parts[2] == runID {
+		trackBrowser(runID, parts[3], parts[4] == "true")
+		if parts[5] != "1000000000" {
+			if err := exec.CommandContext(ctx, "docker", "update", "--cpus", "1", parts[3]).Run(); err != nil {
+				return domain.MCPServerDefinition{}, err
+			}
+		}
+	} else {
 		_ = exec.CommandContext(ctx, "docker", "rm", "-f", name).Run()
-		args := []string{"run", "-d", "--name", name, "--init",
+		args := []string{"run", "-d", "--name", name, "--init", "--cpus", "1",
 			"--label", browserRunLabel + "=" + runID, "--label", browserOwnerLabel + "=" + s.name,
 			"--network", "container:" + s.name, "--cap-drop=ALL", "--security-opt", "no-new-privileges",
 			"--shm-size", "512m", "-v", s.workspace + ":/workspace", "-w", "/workspace",
 			"-e", "AGENTFLOW_BROWSER_OUTPUT=/workspace/.agentflow/browser", "-e", "AGENTFLOW_BROWSER_SCALE=" + BrowserDeviceScale(), image}
-		if out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
-			return domain.MCPServerDefinition{}, fmt.Errorf("启动浏览器容器失败: %w: %s", err, tailOutput(out))
+		cmd := exec.CommandContext(ctx, "docker", args...)
+		id, err := cmd.Output()
+		if err != nil {
+			if exit, ok := err.(*exec.ExitError); ok {
+				id = exit.Stderr
+			}
+			return domain.MCPServerDefinition{}, fmt.Errorf("启动浏览器容器失败: %w: %s", err, tailOutput(id))
 		}
+		trackBrowser(runID, strings.TrimSpace(string(id)), false)
 	}
 	if err := waitDockerBrowserReady(ctx, name); err != nil {
 		logs, _ := exec.Command("docker", "logs", "--tail", "20", name).CombinedOutput()
@@ -551,12 +567,13 @@ func lookupBrowserEndpoint(ctx context.Context, runID string) (browserEndpoint, 
 	if !dockerAvailable() {
 		return browserEndpoint{}, false
 	}
-	out, err := exec.CommandContext(ctx, "docker", "ps", "--filter", "label="+browserRunLabel+"="+runID, "--format", "{{.Names}}").Output()
+	out, err := exec.CommandContext(ctx, "docker", "ps", "--filter", "label="+browserRunLabel+"="+runID, "--no-trunc", "--format", "{{.ID}} {{.State}}").Output()
 	if err != nil {
 		return browserEndpoint{}, false
 	}
-	for _, name := range strings.Fields(string(out)) {
-		return browserEndpoint{Kind: "docker", Container: name}, true
+	if fields := strings.Fields(string(out)); len(fields) >= 2 {
+		trackBrowser(runID, fields[0], fields[1] == "paused")
+		return browserEndpoint{Kind: "docker", Container: fields[0]}, true
 	}
 	return browserEndpoint{}, false
 }

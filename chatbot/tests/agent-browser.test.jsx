@@ -234,7 +234,7 @@ describe("AgentBrowser", () => {
     expect(socket.sent).toHaveLength(before);
   });
 
-  test("offers to start a browser that is not running", async () => {
+  test("automatically starts once and allows manual retry after failure", async () => {
     const user = userEvent.setup();
     render(<AgentBrowser runId="run-3" />);
     const socket = lastSocket();
@@ -242,7 +242,14 @@ describe("AgentBrowser", () => {
       socket.open();
       socket.state({ available: false, reason: "Agent 浏览器尚未启动" });
     });
+    expect(socket.sent).toEqual([{ operation: "start", ensure: true }]);
+    act(() => {
+      socket.error("启动失败");
+      socket.state({ available: false, reason: "Agent 浏览器尚未启动" });
+    });
+    expect(socket.sent).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "启动浏览器" }));
+    expect(socket.sent).toHaveLength(2);
     expect(socket.sent).toContainEqual({ operation: "start", ensure: true });
     expect(screen.getByText("正在启动 Agent 浏览器…")).toBeInTheDocument();
   });

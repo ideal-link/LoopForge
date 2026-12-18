@@ -630,7 +630,8 @@ function ScreencastBrowser({
     let moveTimer = 0, pendingMove = null, ws = null, wsFails = 0, frameURL = "";
     let starting = 0, ready = false, readOnly = false, polling = false;
     let pendingNavigate = "", noticeTimer = 0, reconnectTimer = 0, sizeTimer = 0, sentSize = "";
-    // A hidden page stops streaming; the browser keeps running on the executor.
+    // Try once per visible visit. A failed launch leaves the manual retry button.
+    let autoStart = true;
     const live = () => alive && !document.hidden;
 
     function notify(message) {
@@ -652,6 +653,10 @@ function ScreencastBrowser({
       if (!alive || !next) return;
       state = next;
       if (!next.available) {
+        if (live() && autoStart && !readOnly && !starting) {
+          void startBrowser();
+          return;
+        }
         if (starting && Date.now() - starting < 240000) setOverlay({ text: startingLabel(), tone: "idle" });
         else {
           starting = 0;
@@ -661,6 +666,7 @@ function ScreencastBrowser({
         setPage((p) => ({ ...p, available: false }));
         return;
       }
+      autoStart = false;
       starting = 0;
       if (!ready) {
         ready = true;
@@ -708,6 +714,7 @@ function ScreencastBrowser({
     // Starting can take minutes when the workspace has to be restored first.
     async function startBrowser(body = { operation: "start" }) {
       if (readOnly || starting) return;
+      autoStart = false;
       starting = Date.now();
       setOverlay({ text: startingLabel(), tone: "idle" });
       if (send({ ...body, ensure: true })) return;
@@ -827,6 +834,8 @@ function ScreencastBrowser({
     }
     const resume = () => {
       if (document.hidden) {
+        autoStart = true;
+        starting = 0;
         ws?.close();
         return;
       }

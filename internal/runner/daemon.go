@@ -1110,6 +1110,7 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 	executor := d.invocationExecutor(task)
 	var browserMCP *domain.MCPServerDefinition
 	if !inv.DisableBrowser && runtime.BrowserWantedForExecutor(executor.Kind) {
+		defer runtime.HoldBrowser(inv.RunID)()
 		browserMCP = runtime.EnsureSandboxBrowser(ctx, sandbox, workspace, inv.RunID, nil)
 	}
 	prepared, err := d.executor.PrepareRemote(workspace, runtime.RemoteInvocation{
