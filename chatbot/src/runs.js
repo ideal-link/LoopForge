@@ -140,6 +140,8 @@ export function approvalWaitReason(run, nodeId) {
     .filter((id) => run?.nodes?.[id]?.status === "succeeded");
   const title = (wf.name || "").trim();
   const instructions = (node.taskPrompt || "").trim();
+  const notes = run?.nodes?.[nodeId]?.approvalNotes;
+  const extra = notes ? `\n${notes}` : "";
   if (isEnglishUI()) {
     const quote = (id) => `“${name(id)}”`;
     const workflow = title ? `The LOOP “${title}”` : "This LOOP";
@@ -151,7 +153,7 @@ export function approvalWaitReason(run, nodeId) {
       : " Approving completes the run.";
     const rework = node.rejectTo ? ` Send the work back to ${quote(node.rejectTo)} if it needs changes.` : "";
     const requirements = instructions ? ` Approval requirements: ${instructions}` : "";
-    return `${workflow} is waiting for approval at this step.${ready}${next}${rework}${requirements}`;
+    return `${workflow} is waiting for approval at this step.${ready}${next}${rework}${requirements}${extra}`;
   }
   const quote = (id) => `「${name(id)}」`;
   const sop = title ? `LOOP「${title}」` : "该 LOOP";
@@ -165,7 +167,7 @@ export function approvalWaitReason(run, nodeId) {
   if (node.rejectTo) text += `；不通过可打回到${quote(node.rejectTo)}重做`;
   text += "。";
   if (instructions) text += `确认要求：${instructions}`;
-  return text;
+  return text + extra;
 }
 export function conversationRunIDs(session) {
   const ids = new Set();

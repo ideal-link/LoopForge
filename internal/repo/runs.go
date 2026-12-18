@@ -761,6 +761,7 @@ func (r *RunsRepo) runNodeSummaries(ids []string) (map[string]map[string]*domain
 	byRun := map[string]map[string]*domain.NodeRun{}
 	projection := `JSON_OBJECT(
         'gatePolicy', JSON_EXTRACT(payload, '$.gatePolicy'),
+        'approvalNotes', JSON_EXTRACT(payload, '$.approvalNotes'),
         'gateRound', JSON_EXTRACT(payload, '$.gateRound'),
         'gateVotes', JSON_EXTRACT(payload, '$.gateVotes'),
 		'reworkCount', JSON_EXTRACT(payload, '$.reworkCount'),
@@ -834,7 +835,7 @@ func (r *RunsRepo) attachWaitingApprovers(byRun map[string]map[string]*domain.No
 func summarizeNode(node domain.NodeRun, nodeID, status string, attempt int) domain.NodeRun {
 	summary := domain.NodeRun{
 		NodeID: nodeID, Status: status, Attempt: attempt,
-		GatePolicy: node.GatePolicy, GateRound: node.GateRound, GateVotes: node.GateVotes,
+		ApprovalNotes: node.ApprovalNotes, GatePolicy: node.GatePolicy, GateRound: node.GateRound, GateVotes: node.GateVotes,
 		ReworkCount: node.ReworkCount, Provider: node.Provider, Model: node.Model, RecoveryState: node.RecoveryState,
 		ChildRunID: node.ChildRunID,
 		Usage:      node.Usage, ToolCalls: node.ToolCalls,

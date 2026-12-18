@@ -93,3 +93,19 @@ func TestAttachWaitingApprovers(t *testing.T) {
 		t.Fatal("nodes without approvers stay open to project writers")
 	}
 }
+
+func TestWorkflowApproversRejectConflictingRules(t *testing.T) {
+	n := WorkflowNode{ID: "review", Type: "approval", Approvers: &NodeApprovers{Roles: []string{"owner"}}, GatePolicy: &GatePolicy{Source: "users", Mode: "all", Users: []int64{3, 4}}}
+	validate := func() error { return ValidateWorkflowApprovers(WorkflowDefinition{Nodes: []WorkflowNode{n}}) }
+	if validate() == nil {
+		t.Fatal("accepted conflicting native and unanimous approvers")
+	}
+	n.Approvers = nil
+	if err := validate(); err != nil {
+		t.Fatal(err)
+	}
+	n.GatePolicy.Users = nil
+	if validate() == nil {
+		t.Fatal("accepted an empty unanimous rule")
+	}
+}

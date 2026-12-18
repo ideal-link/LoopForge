@@ -18,6 +18,10 @@ import (
 func (e *Engine) waitApproval(runID string, node domain.WorkflowNode, msg string) {
 	e.updateRun(runID, func(r *domain.Run) {
 		nr := r.Nodes[node.ID]
+		nr.ApprovalNotes = plannedReviewNotes(*r, node.ID)
+		if nr.ApprovalNotes != "" {
+			msg += "\n" + nr.ApprovalNotes
+		}
 		nr.Status = "waiting_approval"
 		nr.RecoveryState = domain.RunRecoveryNone
 		nr.FinishedAt = time.Now().UTC()

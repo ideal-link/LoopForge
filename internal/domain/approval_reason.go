@@ -41,6 +41,9 @@ func ApprovalWaitReason(run Run, nodeID string) string {
 	if instructions := strings.TrimSpace(node.TaskPrompt); instructions != "" {
 		b.WriteString("确认要求：" + instructions)
 	}
+	if nr := run.Nodes[nodeID]; nr != nil && nr.ApprovalNotes != "" {
+		b.WriteString("\n" + nr.ApprovalNotes)
+	}
 	return b.String()
 }
 

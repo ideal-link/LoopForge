@@ -94,7 +94,8 @@ function approvalWaitReason(run,nodeId){
   if(node.rejectTo)en+=`; if it does not pass, send it back to ${enName(node.rejectTo)} to redo`;
   en+='.';
   if(instructions)en+=` Approval requirements: ${instructions}`;
-  return lfT(zh,en);
+  const notes=run?.nodes?.[nodeId]?.approvalNotes;
+  return lfT(zh,en)+(notes?'\n'+notes:'');
 }
 function approvalArtifactLinksHTML(run,node) {
   if (!node?.id || !run?.artifacts?.length) return '';

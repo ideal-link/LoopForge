@@ -530,7 +530,7 @@ function nodeMeta(n){
     const tags=!n.sopWorkflowId?[{text:'未选择流程',warn:true}]:!wf?[{text:'流程不可用',warn:true}]:[{text:arts.length?`交给下一步：${arts.join('、')}`:'产物交给下一步'}];
     return {kind:'sop',subtitle:wf?.name||(n.sopWorkflowId?'流程不可用':'未选择流程'),tags};
   }
-  return {kind:'approval',subtitle:'人工门禁',tags:[{text:approversDesignated(n.approvers)?`确认人：${approversText(n.approvers)}`:'等待人工确认'}]};
+  return {kind:'approval',subtitle:'人工门禁',tags:[{text:approversDesignated(n.approvers)?`确认人：${approversText(n.approvers)}`:n.gatePolicy?`${({users:'指定人员',positions:'指定岗位',owner:'项目负责人',initiator:'流程发起人'})[n.gatePolicy.source]||'流程负责人'} · ${n.gatePolicy.mode==='all'?'会签':'或签'}`:'流程负责人确认'}]};
 }
 // Designation only narrows who decides, so offer the project's writers; LOOPs
 // without a member list (shared or open projects) offer every user.
@@ -546,8 +546,8 @@ function flowApproverPane(n){
   const roleChecks=approverRoleOptions().map(r=>`<label class="fd-check"><input type="checkbox" data-approver-role="${r.id}" ${roles.includes(r.id)?'checked':''}><span>${escapeHTML(r.label)}</span></label>`).join('');
   const chips=ids.map(id=>`<span class="fd-approver" data-i18n-data>${escapeHTML(userDisplay(userById(id))||`用户 ${id}`)}<button type="button" data-approver-remove="${id}" aria-label="${escapeHTML(lfT('移除确认人','Remove approver'))}">${flowPalette.icon('x',11)}</button></span>`).join('');
   const options=flowApproverCandidates().filter(u=>!ids.includes(Number(u.id))).map(u=>`<option value="${escapeHTML(String(u.id))}" data-i18n-skip>${escapeHTML(userDisplay(u))}</option>`).join('');
-  const empty=!roles.length&&!ids.length?`<span class="fd-approver-empty">${lfT('未指定时由流程负责人确认，也可在下方选择岗位或会签。','Defaults to the responsible user. Configure positions or unanimous approval below.')}</span>`:'';
-  return `<div class="fd-field"><label>${lfT('谁来确认','Who approves')}</label><span class="fd-approver-sub">${lfT('按角色','By role')}</span><div class="fd-approver-roles">${roleChecks}</div><span class="fd-approver-sub">${lfT('指定成员','Specific members')}</span><div class="fd-approvers">${chips||empty}</div><select class="select" id="addApprover"><option value="">${lfT('添加指定确认人','Add a designated approver')}</option>${options}</select><p class="prop-hint">${lfT('角色按每次运行解析：项目 Owner、维护者、成员取运行所属项目，运行负责人是发起运行或认领需求的人。指定后，只有命中角色或成员的人和平台管理员可以通过、退回或重跑这一步，并只进入他们的「待我确认」；被指定的人仍需在项目中有编辑权限。','Roles resolve for each run: owner, maintainers and members come from the run’s project, and the run owner is whoever started the run or picked up the requirement. Once set, only matching people and platform admins can approve, send back, or rerun this step, and it appears only in their approvals. Designated people still need edit access to the project.')}</p></div>`;
+  const empty=!roles.length&&!ids.length?`<span class="fd-approver-empty">${lfT('请选择角色或成员，留空时仍由流程负责人确认。','Select roles or members. Empty defaults to the responsible user.')}</span>`:'';
+  return `<div class="fd-field"><span class="fd-approver-sub">${lfT('按角色','By role')}</span><div class="fd-approver-roles">${roleChecks}</div><span class="fd-approver-sub">${lfT('指定成员','Specific members')}</span><div class="fd-approvers">${chips||empty}</div><select class="select" id="addApprover"><option value="">${lfT('添加指定确认人','Add a designated approver')}</option>${options}</select><p class="prop-hint">${lfT('角色按每次运行解析：项目 Owner、维护者、成员取运行所属项目，运行负责人是发起运行或认领需求的人。指定后，只有命中角色或成员的人和平台管理员可以通过、退回或重跑这一步，并只进入他们的「待我确认」；被指定的人仍需在项目中有编辑权限。','Roles resolve for each run: owner, maintainers and members come from the run’s project, and the run owner is whoever started the run or picked up the requirement. Once set, only matching people and platform admins can approve, send back, or rerun this step, and it appears only in their approvals. Designated people still need edit access to the project.')}</p></div>`;
 }
 function bindFlowApproverPane(host,n){
   const save=(ids,roles)=>{
@@ -1500,7 +1500,7 @@ function renderProperties(){
     const scriptCountText=scriptLines?`已编写 ${scriptLines} 行 (${n.scriptLanguage==='python'?'Python':'Shell'})`:'未配置 (点击编写)';
     const scriptPreview=scriptLines?`<div class="script-snippet-preview" id="previewScriptNodeEditor" title="点击在代码编辑器中修改"><code>${escapeHTML(n.script.slice(0, 120))}${n.script.length>120?'…':''}</code></div>`:'';
     const scriptPane=n.type==='script'?`<div class="fd-row2"><div class="fd-field"><label>脚本语言</label><select class="select" data-p="scriptLanguage"><option value="shell" ${n.scriptLanguage!=='python'?'selected':''}>Shell</option><option value="python" ${n.scriptLanguage==='python'?'selected':''}>Python</option></select></div><div class="fd-field"><label>执行范围</label><select class="select" data-p="executionScope"><option value="run" ${n.executionScope!=='repositories'?'selected':''}>Run 工作区</option><option value="repositories" ${n.executionScope==='repositories'?'selected':''}>每个代码仓库</option></select></div></div><div class="fd-field"><label>脚本内容</label><button type="button" class="script-editor-launch-btn btn-open-code-editor" id="openScriptNodeEditor"><span>${flowPalette.icon('code',14)} 打开代码编辑器编写脚本</span><span class="script-btn-badge">${scriptCountText}</span></button>${scriptPreview}<p class="prop-hint">逐仓库执行时会自动进入每个仓库根目录，无需手写 cd。</p></div>`:'';
-    const approvalPane=n.type==='approval'?`${!n.gatePolicy?flowApproverPane(n):''}<div class="fd-field"><label>需要确认什么（可选）</label><textarea class="input" rows="4" data-p="taskPrompt" placeholder="例如：检查 MR 的改动范围和测试结果，确认可以上线">${escapeHTML(n.taskPrompt||'')}</textarea><p class="prop-hint">确认步骤会停在「待我确认」，批准后才继续；这段说明会和上下游一起展示给确认人。</p></div><div class="fd-field"><label>${lfT('当前连接','Current connections')}</label>${flowGateConnectionList(flowGateConnections(n))}<p class="prop-hint">${lfT('若希望门禁控制某一步，请在画布上把门禁连到对应的前后步骤。','Connect the gate to the appropriate steps to control when they run.')}</p></div>`:'';
+    const approvalPane=n.type==='approval'?`<div class="fd-field"><label>需要确认什么（可选）</label><textarea class="input" rows="4" data-p="taskPrompt" placeholder="例如：检查 MR 的改动范围和测试结果，确认可以上线">${escapeHTML(n.taskPrompt||'')}</textarea><p class="prop-hint">确认步骤会停在「待我确认」，批准后才继续；这段说明会和上下游一起展示给确认人。</p></div><div class="fd-field"><label>${lfT('当前连接','Current connections')}</label>${flowGateConnectionList(flowGateConnections(n))}<p class="prop-hint">${lfT('若希望门禁控制某一步，请在画布上把门禁连到对应的前后步骤。','Connect the gate to the appropriate steps to control when they run.')}</p></div>`:'';
     const nodePromptPane=n.type==='agent'?flowFold('nodePrompt','节点提示词','本节点额外要求',`<div class="fd-field"><label>${lfT('本节点补充提示词（可选）','Additional prompt for this step (optional)')}</label><textarea class="input" rows="4" data-p="nodePrompt" placeholder="${escapeHTML(lfT('例如：只检查登录限流相关代码，并补充边界测试','Example: Only check login rate-limiting code and add boundary tests'))}">${escapeHTML(n.nodePrompt||'')}</textarea><p class="prop-hint">${lfT('执行时会追加到角色 Prompt 后面；同一个角色可以在不同节点使用不同要求。','Appended after the role prompt at runtime; the same role can use different instructions on different steps.')}</p></div>`,false):'';
     const scriptArtifacts=n.type==='script'?`<div class="fd-field"><label>本节点产物契约</label><div id="artifactContractRows">${artifactRowsHTML(n)}</div><button type="button" class="fd-btn ghost sm" id="addSOPHandoff">${flowPalette.icon('plus',13)}<span>增加产物</span></button></div>`:'';
     const knowledgeBtn=n.type==='agent'?`<div class="fd-field"><button type="button" id="nodeKnowledgeRefs" class="fd-btn ghost sm">${flowPalette.icon('layers',13)}<span>关联知识库 · ${(n.knowledgeRefs||[]).length}</span></button><p class="prop-hint">为当前节点指定要检索的个人知识库连接器（若角色开启了「接入我的知识库」则自动取并集，同一连接器以节点指定的子知识库范围为准），引用会标记在产物里。</p></div>`:'';
@@ -1565,11 +1565,13 @@ function flowRunnerExecutorWarning(n,runners,selected){
   return lfT(`角色「${role.name||role.id}」使用 ${executor.name||executor.id}，但「${machine}」未启用该 CLI（已启用：${names}）。请改选机器或调整角色的 CLI。`,
     `Role ${role.name||role.id} uses ${executor.name||executor.id}, which is not enabled on ${machine} (enabled: ${names}). Pick another machine or change the role's CLI.`);
 }
+const editingRoleApprovers=new WeakSet();
 function gateEditorHTML(n){
-  if(approversDesignated(n.approvers))return '<p class="prop-hint">清空上方确认人后，可改用审批岗位或会签。</p>';
-  const g=n.gatePolicy||{source:'responsible',mode:'any'};
+  const native=n.type==='approval'&&(approversDesignated(n.approvers)||editingRoleApprovers.has(n));
+  const g=native?{source:'roles'}:n.gatePolicy||{source:'responsible',mode:'any'};
   const p=(state.data.projects||[]).find(x=>x.id===(state.workflow.projectId||state.projectFilter));
   const choices={responsible:'流程负责人（默认）',initiator:'流程发起人',owner:'项目负责人',users:'指定人员',positions:'指定岗位'};
+  if(n.type==='approval')choices.roles='项目角色或成员（或签，管理员可代审）';
   const people=[...new Set([p?.ownerId,...(p?.members||[]).filter(m=>m.role!=='viewer').map(m=>m.userId)].filter(Boolean))];
   const keys=g.source==='users'?people:Object.keys(p?.positions||{});
   const chosen=g.source==='users'?g.users||[]:g.positions||[];
@@ -1581,10 +1583,11 @@ function gateEditorHTML(n){
   return `<section class="fd-sec"><div class="fd-sec-h"><div class="fd-sec-t">人工门禁 · 审批人</div></div>
   <div class="fd-sec-b"><div class="fd-field"><label>由谁确认</label>
   <select class="select" data-review-source>${Object.entries(choices).map(([key,name])=>`<option value="${key}" ${key===g.source?'selected':''}>${name}</option>`).join('')}</select></div>
+  ${native?flowApproverPane(n):''}
   ${multi?`<div class="fd-field">${checklist||'请先在项目成员中配置可审批成员及岗位。'}</div>
   <div class="fd-field"><label>通过条件</label><select class="select" data-review-mode><option value="any">或签 · 任意一人通过</option><option value="all" ${g.mode==='all'?'selected':''}>会签 · 全部人员通过</option></select></div>
   <p class="prop-hint">同一人兼任多个岗位只签一次。任一待签人可退回，返工后重新签署。</p>`:''}
-  <p class="prop-hint">${n.type==='approval'?'':'仅在本节点触发人工确认时生效。'}${g.source==='initiator'?'无发起人记录时使用流程负责人。':''}岗位按执行项目实时匹配，无法分配时暂停等待。</p></div></section>`;
+  <p class="prop-hint">${n.type==='approval'?'':'仅在本节点触发人工确认时生效。'}${g.source==='initiator'?'无发起人记录时使用流程负责人。':''}${g.source==='positions'?'岗位按执行项目实时匹配，无法分配时暂停等待。':''}</p></div></section>`;
 }
 function bindNodeProperties(host,n){
   host.querySelectorAll('[data-review-source],[data-review-mode],[data-gate-choice]').forEach(el=>el.onchange=()=>{
@@ -1595,8 +1598,15 @@ function bindNodeProperties(host,n){
     const g={source,mode:el.hasAttribute('data-review-source')?'any':host.querySelector('[data-review-mode]')?.value||'any'};
     if(source==='users')g.users=values.map(Number);
     if(source==='positions')g.positions=values;
-    if(source==='responsible')delete n.gatePolicy;else n.gatePolicy=g;
-    dirty();
+    if(source==='roles'){
+      editingRoleApprovers.add(n);
+      delete n.gatePolicy;
+    }else{
+      editingRoleApprovers.delete(n);
+      delete n.approvers;
+      if(source==='responsible')delete n.gatePolicy;else n.gatePolicy=g;
+    }
+    dirty();renderCanvas();
     if(el.hasAttribute('data-review-source'))renderProperties();
   });
   host.querySelectorAll('[data-route-edge]').forEach(row=>{

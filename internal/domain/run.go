@@ -162,6 +162,7 @@ const RunFailureTailChars = 600
 type NodeRun struct {
 	GatePolicy      *GatePolicy     `json:"gatePolicy,omitempty"`
 	GateVotes       []GateVote      `json:"gateVotes,omitempty"`
+	ApprovalNotes   string          `json:"approvalNotes,omitempty"`
 	GateRound       int             `json:"gateRound,omitempty"`
 	GateReview      *GateReview     `json:"gateReview,omitempty"`
 	KnowledgeReads  []KnowledgeRead `json:"knowledgeReads,omitempty"`

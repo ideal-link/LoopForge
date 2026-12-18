@@ -428,6 +428,7 @@ func (e *Engine) RejectAs(actor int64, runID string, req domain.RejectRequest, e
 			nr.Activity = ""
 			nr.ResumeSessionID = ""
 			nr.GateResult = nil
+			nr.ApprovalNotes = ""
 			nr.RouteDecision, nr.SkipReason = nil, ""
 			nr.Error = ""
 			nr.Output = ""

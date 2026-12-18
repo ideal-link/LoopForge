@@ -551,6 +551,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		executionAttempt = nr.Attempt
 		nr.StartedAt = time.Now().UTC()
 		nr.GateResult = nil
+		nr.ApprovalNotes = ""
 		nr.RouteDecision = nil
 		nr.SkipReason = ""
 		e.event(r, node.ID, "node.started", node.Name+lang.Text(" 开始执行", " started"))
@@ -1125,6 +1126,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			}
 			if requiresSubmit {
 				prompt = appendSubmitGateInstruction(lang, prompt, node.RejectTo, feedback == gateMissingRetryMarker)
+				prompt = appendPlannedReview(lang, prompt, wf, node.ID)
 				if labels := routeLabels(wf, node.ID); len(labels) > 0 {
 					prompt += fmt.Sprintf(lang.Text("\n\n本节点负责选择下游分支。提交 pass 或 human 时，可在 route 中提交一个或多个路由标签，可选值：%s。human 的 route 会在人工批准后生效；如果打回上游则会丢弃并重新计算。",
 						"\n\nThis node selects the downstream path. With pass or human, use one or more labels in route. Allowed labels: %s. A human route takes effect after approval. Rework discards it and recalculates the route."), strings.Join(labels, ", "))
@@ -1333,7 +1335,13 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 					}
 				})
 				e.observe(runID, node.ID, domain.TelemetryEvent{Category: "verification", Name: "gate.submit.received", Phase: "finish", Message: lang.Text("收到 Agent 节点终态：", "Agent node result received: ") + submitted.Decision, Attributes: map[string]any{"decision": submitted.Decision, "reason": submitted.Reason}})
-				err, failedAction, gateRejected = applyGateResult(submitted, node.RejectTo)
+				// Only an explicit handoff to the sole matching gate can defer a
+				// human decision. Run normal artifact and command checks first.
+				if gate, ok := plannedApproval(wf, node.ID); ok && submitted.Decision == "human" && handoffRequest(gate, submitted) != "" && !alignOnlyRun(current) {
+					e.observe(runID, node.ID, domain.TelemetryEvent{Category: "verification", Name: "gate.handoff", Phase: "finish", Message: "转交人工审批：" + gate.ID})
+				} else {
+					err, failedAction, gateRejected = applyGateResult(submitted, node.RejectTo)
+				}
 				if err != nil {
 					// A terminal decision short-circuits artifact validation and
 					// command gates below. Surface that explicitly so operators

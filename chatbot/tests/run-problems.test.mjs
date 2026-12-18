@@ -131,6 +131,9 @@ test("approval reason names completed upstream, downstream, rework and instructi
   const reason =
     "LOOP「通用后端交付 LOOP」在这一步设置了人工门禁：「代码实现」、「测试」已完成，需要有权限的成员检查结果后确认，确认后继续「发布」；不通过可打回到「代码实现」重做。确认要求：检查测试报告和 MR 改动范围";
   assert.equal(approvalWaitReason(run, "gate"), reason);
+  run.nodes.gate = { approvalNotes: "审看 sample.mp4" };
+  assert.equal(approvalWaitReason(run, "gate"), reason + "\n审看 sample.mp4");
+  delete run.nodes.gate;
   run.nodes.impl.status = "skipped";
   assert.equal(
     approvalWaitReason(run, "gate"),

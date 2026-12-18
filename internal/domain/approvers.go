@@ -95,6 +95,14 @@ func NormalizeNodeApprovers(a *NodeApprovers) *NodeApprovers {
 // only nodes a person decides as their whole step.
 func ValidateWorkflowApprovers(workflow WorkflowDefinition) error {
 	for _, node := range workflow.Nodes {
+		if node.GatePolicy != nil {
+			if !node.Approvers.Empty() {
+				return fmt.Errorf("workflow node %q: 请选择一种审批规则", node.ID)
+			}
+			if err := node.GatePolicy.Validate(); err != nil {
+				return fmt.Errorf("workflow node %q: %w", node.ID, err)
+			}
+		}
 		if node.Approvers == nil {
 			continue
 		}
