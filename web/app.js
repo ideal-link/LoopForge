@@ -2589,3 +2589,24 @@ function switchView(name){
   if(name==='flow'){if(!state.workflow?.nodes?.some(n=>n.id===state.selectedNode))state.selectedNode=null;renderWorkflowMeta();renderCanvas();renderProperties();setFlowView('canvas');refreshGenericWorkflowRoles();reloadMissingWorkflowRoles()}
 }
 function renderAll(){renderUserBadge();renderPlatformNav();renderObsTabs();renderProjectSwitcher();renderIssues();renderSOPCatalog();renderWorkflowMeta();renderCanvas();renderProperties();renderAgents();renderAssets();renderMCPManagement();renderRuns();renderSync();renderProjectAdmin();renderDashboard();renderGuide();updateApprovalBadge();if($('#knowledgeView')?.classList.contains('active')&&typeof loadKnowledgeView==='function')loadKnowledgeView();showDirectRunButton($('#flowView').classList.contains('active'))}
+
+// Warn signed-in administrators when space on the host data mount runs low.
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  let dismissDiskWarning;
+  const checkDiskSpace=async()=>{
+    if(document.hidden||!isPlatformAdmin())return;
+    try{
+      const res=await fetch('/api/platform/storage',{cache:'no-store'});
+      if(res.status!==200)return;
+      const {used,free}=await res.json();
+      dismissDiskWarning?.();
+      dismissDiskWarning=null;
+      if(used>=85&&isPlatformAdmin()){
+        const left=(free/1073741824).toFixed(1);
+        dismissDiskWarning=toast(lfT(`磁盘已使用 ${used}%，剩余 ${left} GiB。请检查工作区和缓存。`,`Disk usage is ${used}%. ${left} GiB free. Check workspaces and caches.`),'warn',0);
+      }
+    }catch{}
+  };
+  window.setTimeout(checkDiskSpace,8000);
+  window.setInterval(checkDiskSpace,300000);
+}

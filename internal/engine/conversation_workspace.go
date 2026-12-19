@@ -512,6 +512,12 @@ func (e *Engine) claimIdleConversationWorkspace(run domain.Run, now time.Time) (
 		if readyToReclaim && meta.SavedAt != nil && meta.SHA256 != "" {
 			previous = &meta
 		}
+		if readyToReclaim {
+			if err := e.retainCompletedOutputs(ctx, run, token); err != nil {
+				saveError = err.Error()
+				return true, false, nil, err
+			}
+		}
 		captureErr := e.saveConversationWorkspace(ctx, run, token, previous)
 		if captureErr != nil {
 			saveError = captureErr.Error()
