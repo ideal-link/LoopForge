@@ -2,12 +2,15 @@ package engine
 
 import (
 	"agentflow/internal/domain"
+	"agentflow/internal/repo"
+	"agentflow/internal/runtime"
 	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRetainOutputFiles(t *testing.T) {
@@ -80,5 +83,65 @@ func TestRetainOutputFiles(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRetainCompletedOutputsUnderLease(t *testing.T) {
+	root := t.TempDir()
+	base := filepath.Join(root, "loop-outputs")
+	t.Setenv("LOOPFORGE_RETAIN_OUTPUTS", "1")
+	t.Setenv("LOOPFORGE_RUN_OUTPUT_DIR", base)
+	t.Setenv("AGENTFLOW_SCHEDULER_ENABLED", "false")
+	s, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	e := New(s, runtime.NewManager(filepath.Join(root, "workspaces")))
+	id := "run-retention-test"
+	if err := s.PutRun(domain.Run{ID: id, Status: "succeeded", WorkflowID: "video", Nodes: map[string]*domain.NodeRun{}}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.RunWithNodes(id)
+	if err != nil || run.Revision == 0 {
+		t.Fatalf("read run: %v, revision %d", err, run.Revision)
+	}
+	space := e.RunWorkspace(id)
+	write := func(name, content string) {
+		path := filepath.Join(space, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const frame = "build/full/0001.rgb"
+	for _, name := range []string{frame, "render/master.mov", "render/review.mp4", "delivery.zip", "src/video.py"} {
+		write(name, name)
+	}
+	entry := func(n string) string { return fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(n)), n) }
+	write("delivery.sha256", entry("delivery.zip"))
+	write("render/media.sha256", entry("render/master.mov")+entry("render/review.mp4"))
+	now := time.Now().UTC()
+	token, err := s.BeginWorkspaceCheckpointSave(id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.FinishWorkspaceCheckpointSave(id, token, now, now, "")
+	if err := e.retainCompletedOutputs(context.Background(), run, "wrong"); err == nil {
+		t.Fatal("expected lost lease")
+	}
+	if _, err := os.Stat(filepath.Join(space, frame)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.retainCompletedOutputs(context.Background(), run, token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(space, frame)); !os.IsNotExist(err) {
+		t.Fatal("frame retained with valid lease")
+	}
+	if _, err := os.Stat(filepath.Join(base, id, "src/video.py")); err != nil {
+		t.Fatal(err)
 	}
 }

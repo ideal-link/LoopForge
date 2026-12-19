@@ -36,7 +36,7 @@ func (e *Engine) retainCompletedOutputs(ctx context.Context, run domain.Run, tok
 		if err := e.repo.RenewWorkspaceUse(run.ID, token, time.Now().UTC()); err != nil {
 			return err
 		}
-		latest, err := e.repo.RunHeader(run.ID)
+		latest, err := e.repo.RunWithNodes(run.ID)
 		if err != nil || latest.Revision != run.Revision || latest.Status != "succeeded" {
 			return fmt.Errorf("run changed while archiving")
 		}
