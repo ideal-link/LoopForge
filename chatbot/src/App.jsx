@@ -86,7 +86,7 @@ import {
   SCHEDULED_TASK_PREVIEW_LIMIT,
   previewSessions,
 } from "./session-sections.js";
-import { useLocalConversations } from "./useLocalConversations.js";
+import { isLocalConversation, useLocalConversations } from "./useLocalConversations.js";
 import SessionContextMenu from "./SessionContextMenu";
 import { usePanelPresence } from "./usePanelPresence";
 import HomeWelcome from "./HomeWelcome";
@@ -1086,6 +1086,10 @@ export default function App() {
       setDialog(null);
     };
   function openDeleteDialog(session) {
+    if (isLocalConversation(session.id)) {
+      setDialog({ type: "delete", session, local: true });
+      return;
+    }
     const pending = { type: "delete", session, loading: true };
     setDialog(pending);
     api(sessionPath(session.id) + "?view=cleanup")
@@ -3344,6 +3348,8 @@ export default function App() {
                 ) : null}
               </div>
             </>
+          ) : dialog.type === "delete" && dialog.local ? (
+            <p>{uiText("删除浏览器里的这条示例会话？", "Delete this example conversation from this browser?")}</p>
           ) : dialog.type === "delete" ? (
             <div aria-live="polite">
               <p>{uiText(
@@ -3469,6 +3475,7 @@ function CleanupEstimate({ dialog, onChange }) {
         : uiText("保留工作区和关联需求，删除后无法从此会话重新打开。", "Workspaces and linked requirements stay, but this chat will no longer open them.")}</p>
     </>}
     {plan.protected > 0 && <p>{uiText(`保留 ${plan.protected} 个受保护的工作区，包括仍被引用、已交付或正在使用的工作区。`, `Keeping ${plan.protected} protected workspaces, including those referenced, delivered or in use.`)}</p>}
+    {plan.sessionBytes > 0 && <p>{uiText("会话文件", "Session files")} · {size(plan.sessionBytes)}</p>}
     <p><strong>{uiText(`预计释放本机空间 ${total}`, `Estimated local space freed: ${total}`)}</strong>
       {plan.partial && uiText("（仅统计可读取的本机文件）", " (readable local files only)")}</p>
   </>;

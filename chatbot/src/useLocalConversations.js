@@ -266,12 +266,13 @@ export function useLocalConversations(real) {
       update(id, (row) => ({ ...row, archived }));
       if (localIdRef.current === id) selectLocal(null);
     },
-    async remove(id) {
-      if (!isLocalConversation(id)) return real.remove(id);
+    async remove(id, workspaces) {
+      if (!isLocalConversation(id)) return real.remove(id, workspaces);
       clearTimeout(timers.current.get(id));
       timers.current.delete(id);
       save((sessions) => sessions.filter((row) => row.id !== id));
       if (localIdRef.current === id) selectLocal(null);
+      return true;
     },
     async edit(index, content, fork = false) {
       const current = selected();
