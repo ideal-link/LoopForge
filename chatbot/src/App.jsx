@@ -34,6 +34,7 @@ import {
   elapsedSeconds,
   formatElapsed,
   formatFileSize,
+  sessionPath,
   confirmationCaption,
   isProposalTimeout,
   canChatInProject,
@@ -1084,6 +1085,16 @@ export default function App() {
     closeDialog = () => {
       setDialog(null);
     };
+  function openDeleteDialog(session) {
+    const pending = { type: "delete", session, loading: true };
+    setDialog(pending);
+    api(sessionPath(session.id) + "?view=cleanup")
+      .then((plan) => {
+        if (!Array.isArray(plan?.workspaceIds)) throw new Error();
+        setDialog((d) => d === pending ? { ...pending, loading: false, plan, clean: true } : d);
+      })
+      .catch(() => setDialog((d) => d === pending ? { ...pending, loading: false, clean: false } : d));
+  }
   function togglePin(id) {
     const updated = pinned.includes(id)
       ? pinned.filter((x) => x !== id)
@@ -1696,7 +1707,7 @@ export default function App() {
                 role="menuitem"
                 className="danger"
                 onClick={() => {
-                  setDialog({ type: "delete", session: s });
+                  openDeleteDialog(s);
                   closeMenu();
                 }}
               >
@@ -3246,8 +3257,10 @@ export default function App() {
                   }
                   onClick={async () => {
                     if (dialog.type === "delete") {
-                      await chat.remove(dialog.session.id);
-                      closeDialog();
+                      setDialog({ ...dialog, deleting: true });
+                      const ids = dialog.clean ? dialog.plan.workspaceIds : [];
+                      const ok = await chat.remove(dialog.session.id, ids);
+                      setDialog((d) => d?.deleting && d.session === dialog.session ? (ok ? null : dialog) : d);
                     } else {
                       const stored = await chat.edit(
                         dialog.index,
@@ -3261,7 +3274,7 @@ export default function App() {
                       }
                     }
                   }}
-                  disabled={dialog.type !== "delete" && !dialog.value?.trim()}
+                  disabled={dialog.type === "delete" ? dialog.loading || dialog.deleting : !dialog.value?.trim()}
                 >
                   {dialog.type === "delete"
                     ? "删除"
@@ -3332,12 +3345,15 @@ export default function App() {
               </div>
             </>
           ) : dialog.type === "delete" ? (
-            <p>
-              {uiText(
-                <>删除“<span data-i18n-skip="">{dialog.session.title}</span>”的聊天记录？本对话里还没提交 MR 的需求单会一并删除，已提交 MR 的需求和已保存的 LOOP 会保留。</>,
-                <>Delete conversation “<span data-i18n-skip="">{dialog.session.title}</span>”? Unsubmitted requirements created in this chat will also be deleted; requirements with a PR/MR and saved LOOPs are kept.</>,
-              )}
-            </p>
+            <div aria-live="polite">
+              <p>{uiText(
+                <>删除“<span data-i18n-skip="">{dialog.session.title}</span>”的聊天记录？会话文件和未提交、未关联任务的需求将一并删除。已交付需求和已保存的 LOOP 会保留。</>,
+                <>Delete “<span data-i18n-skip="">{dialog.session.title}</span>”, its files and unsubmitted requirements without tasks? Delivered requirements and saved LOOPs are kept.</>,
+              )}</p>
+              {dialog.loading ? <p>{uiText("正在检查工作区…", "Checking workspaces…")}</p>
+                : !dialog.plan ? <p>{uiText("无法估算空间，本次将保留工作区。", "Estimate unavailable. Workspaces will be kept.")}</p>
+                : <CleanupEstimate dialog={dialog} onChange={(clean) => setDialog({ ...dialog, clean })} />}
+            </div>
           ) : dialog.type === "edit" ? (
             <>
               <textarea
@@ -3435,4 +3451,25 @@ function ChevronRightSmall() {
   return (
     <HarnessIcon name="chevron-right" size={14} className="small-chevron" />
   );
+}
+
+function CleanupEstimate({ dialog, onChange }) {
+  const { plan, clean } = dialog;
+  const count = plan.workspaceIds.length;
+  const size = (bytes) => bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + " GB" : formatFileSize(bytes);
+  const total = size(plan.sessionBytes + (clean ? plan.workspaceBytes : 0));
+  return <>
+    {count > 0 && <>
+      <label className="settings-row">
+        <span>{uiText(`一并删除 ${count} 个独占工作区`, `Delete exclusive workspaces (${count})`)} · {size(plan.workspaceBytes)}</span>
+        <input type="checkbox" checked={clean} disabled={dialog.deleting} onChange={(event) => onChange(event.target.checked)} />
+      </label>
+      <p>{clean
+        ? uiText("工作区内未备份的文件将永久删除。", "Unbacked-up workspace files will be permanently deleted.")
+        : uiText("保留工作区和关联需求，删除后无法从此会话重新打开。", "Workspaces and linked requirements stay, but this chat will no longer open them.")}</p>
+    </>}
+    {plan.protected > 0 && <p>{uiText(`保留 ${plan.protected} 个受保护的工作区，包括仍被引用、已交付或正在使用的工作区。`, `Keeping ${plan.protected} protected workspaces, including those referenced, delivered or in use.`)}</p>}
+    <p><strong>{uiText(`预计释放本机空间 ${total}`, `Estimated local space freed: ${total}`)}</strong>
+      {plan.partial && uiText("（仅统计可读取的本机文件）", " (readable local files only)")}</p>
+  </>;
 }

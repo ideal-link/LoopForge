@@ -13,15 +13,23 @@ import (
 // handed in. Manual deletion, scheduled cleanup and replaced scheduled runs
 // all go through here so they settle a conversation the same way.
 func (h *assistantHandlers) deleteConversation(userID int64, id string) error {
+	_, err := h.deleteConversationSelected(userID, id, nil)
+	return err
+}
+
+// A nil selection keeps the legacy and scheduled cleanup behavior. An
+// explicit empty selection preserves every workspace.
+func (h *assistantHandlers) deleteConversationSelected(userID int64, id string, selected map[string]bool) (int, error) {
+	removed := 0
 	conv, found := h.repo.AssistantSession(userID, id)
 	if err := deleteAssistantConversation(h.repo, userID, id); err != nil {
-		return err
+		return 0, err
 	}
 	if found {
-		h.settleDeletedConversation(conv)
+		removed = h.settleDeletedConversation(conv, selected)
 		h.queueConversationAttachments(conv)
 	}
-	return nil
+	return removed, nil
 }
 
 // settleDeletedConversation handles every requirement a deleted conversation
@@ -38,7 +46,9 @@ func (h *assistantHandlers) deleteConversation(userID int64, id string) error {
 //
 // Requirements created elsewhere (TAPD, the requirement list, a dispatched
 // LOOP) are never deleted here.
-func (h *assistantHandlers) settleDeletedConversation(conv domain.AssistantSession) {
+func (h *assistantHandlers) settleDeletedConversation(conv domain.AssistantSession, selected map[string]bool) int {
+	removed := 0
+	keepIssues := map[string]bool{}
 	workspaces := map[string][]string{}
 	issues := []string{}
 	track := func(issueID string) {
@@ -53,8 +63,14 @@ func (h *assistantHandlers) settleDeletedConversation(conv domain.AssistantSessi
 			continue
 		}
 		issueID := strings.TrimSpace(run.ExecutionContext.IssueID)
+		if !h.canDiscardWorkspace(conv, run) {
+			keepIssues[issueID] = true
+			continue
+		}
 		if issueID == "" {
-			h.discardConversationWorkspace(runID)
+			if (selected == nil || selected[runID]) && h.discardConversationWorkspace(runID) {
+				removed++
+			}
 			continue
 		}
 		track(issueID)
@@ -72,12 +88,17 @@ func (h *assistantHandlers) settleDeletedConversation(conv domain.AssistantSessi
 			continue
 		}
 		for _, runID := range workspaces[issueID] {
-			h.discardConversationWorkspace(runID)
+			if (selected == nil || selected[runID]) && h.discardConversationWorkspace(runID) {
+				removed++
+			} else {
+				keepIssues[issueID] = true
+			}
 		}
-		if ok && issue.ConversationSessionID == conv.ID && issue.ProjectID == conv.ProjectID {
+		if !keepIssues[issueID] && ok && issue.ConversationSessionID == conv.ID && issue.ProjectID == conv.ProjectID {
 			h.deleteConversationIssue(issue)
 		}
 	}
+	return removed
 }
 
 // conversationIssueDelivered reports whether the work on a requirement was
@@ -105,19 +126,9 @@ func (h *assistantHandlers) deleteConversationIssue(issue domain.Issue) {
 		log.Printf("keep requirement %s of a deleted conversation: %v", issue.ID, err)
 		return
 	}
-	for _, runID := range runIDs {
-		if run, ok := h.repo.RunState(runID); ok && !run.IsWorkspace() {
-			return
-		}
-	}
-	if len(runIDs) > 0 && h.engine == nil {
+	// Any remaining run belongs to a protected or unrelated workspace.
+	if len(runIDs) > 0 {
 		return
-	}
-	for _, runID := range runIDs {
-		if err := h.engine.DeleteRun(runID); err != nil {
-			log.Printf("keep requirement %s of a deleted conversation: delete workspace run=%s: %v", issue.ID, runID, err)
-			return
-		}
 	}
 	if err := h.repo.DeleteIssue(issue.ID); err != nil {
 		log.Printf("delete requirement %s of a deleted conversation: %v", issue.ID, err)
@@ -162,11 +173,13 @@ func (h *assistantHandlers) endConversationWorkspace(runID string) bool {
 // and deletes its record. Only that conversation could reach it (forks do not
 // inherit it), and a workspace run has no nodes, so its record would only be
 // an empty page.
-func (h *assistantHandlers) discardConversationWorkspace(runID string) {
+func (h *assistantHandlers) discardConversationWorkspace(runID string) bool {
 	if !h.endConversationWorkspace(runID) {
-		return
+		return false
 	}
 	if err := h.engine.DeleteRun(runID); err != nil {
 		log.Printf("delete workspace run=%s of a deleted conversation: %v", runID, err)
+		return false
 	}
+	return true
 }

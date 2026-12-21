@@ -340,6 +340,20 @@ func (h *assistantHandlers) session(c *gin.Context) {
 	switch c.Request.Method {
 	case "GET":
 		mode := c.Query("view")
+		if mode == "cleanup" {
+			if readOnly {
+				c.JSON(403, gin.H{"error": "无权删除会话"})
+				return
+			}
+			conv, found := h.repo.AssistantSession(ownerID, id)
+			if !found {
+				c.JSON(404, gin.H{"error": "对话不存在"})
+				return
+			}
+			c.Header("Cache-Control", "private, no-store")
+			c.JSON(200, h.cleanupPreview(c.Request.Context(), conv))
+			return
+		}
 		if mode == "activity" {
 			h.sessionActivity(c, ownerID, id)
 			return
@@ -621,11 +635,23 @@ func (h *assistantHandlers) session(c *gin.Context) {
 			c.JSON(409, gin.H{"error": "请先停止生成后删除会话"})
 			return
 		}
-		if err := h.deleteConversation(ownerID, id); err != nil {
+		var selected map[string]bool
+		if c.Query("cleanup") != "" {
+			if c.Query("cleanup") != "selected" {
+				c.JSON(400, gin.H{"error": "无效的清理选项"})
+				return
+			}
+			selected = map[string]bool{}
+			for _, runID := range c.QueryArray("workspace") {
+				selected[runID] = true
+			}
+		}
+		removed, err := h.deleteConversationSelected(ownerID, id, selected)
+		if err != nil {
 			c.JSON(404, gin.H{"error": "对话不存在"})
 			return
 		}
-		c.JSON(200, gin.H{"ok": true})
+		c.JSON(200, gin.H{"ok": true, "removedWorkspaces": removed})
 	default:
 		c.JSON(405, gin.H{"error": "method not allowed"})
 	}
@@ -751,11 +777,10 @@ func deleteAssistantConversation(st *repo.Store, userID int64, id string) error 
 	if st == nil || id == "" {
 		return os.ErrNotExist
 	}
-	err := st.DeleteAssistantSession(userID, id)
-	deleteAssistantCLISession(userID, id)
-	if err != nil {
+	if err := st.DeleteAssistantSession(userID, id); err != nil {
 		return os.ErrNotExist
 	}
+	deleteAssistantCLISession(userID, id)
 	// Session ids are unique across owners, so once the owner's row is gone no
 	// participant can open the shared root again.
 	_ = os.RemoveAll(assistantSharedSessionRoot(id))

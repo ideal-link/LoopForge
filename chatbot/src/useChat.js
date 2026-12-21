@@ -1452,14 +1452,20 @@ export function useChat() {
       setError(e.message);
     }
   }
-  async function remove(id) {
+  async function remove(id, workspaces = []) {
     try {
-      await api(sessionPath(id), { method: "DELETE" });
+      const query = new URLSearchParams({ cleanup: "selected" });
+      for (const run of workspaces) query.append("workspace", run);
+      const result = await api(sessionPath(id) + "?" + query, { method: "DELETE" });
       saveOptions(`model.${id}`, null);
       if (id === currentId.current) newChat();
       await refreshSessions();
+      if (result?.removedWorkspaces < workspaces.length)
+        setError("会话已删除，部分工作区仍被占用或未能清理，已保留。");
+      return true;
     } catch (e) {
       setError(e.message);
+      return false;
     }
   }
   async function edit(index, content, fork = false) {
