@@ -81,7 +81,12 @@ func syncLoginModels(ctx context.Context, provider, path string) bool {
 	if err != nil {
 		return false
 	}
-	models, err := runtime.DiscoverRunnerLoginModels(ctx, provider, binary)
+	var models []domain.CLIModel
+	if provider == "agy" {
+		models, err = runtime.PlatformAgyModels(ctx)
+	} else {
+		models, err = runtime.DiscoverRunnerLoginModels(ctx, provider, binary)
+	}
 	if err != nil || len(runnerLoginModelsWithEfforts(provider, models)) == 0 {
 		return false
 	}

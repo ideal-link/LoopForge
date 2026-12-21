@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"agentflow/internal/domain"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,11 +77,29 @@ func PlatformAgyUsage(ctx context.Context) ([]byte, error) {
 	return platformAgyUsage(ctx)
 }
 func platformAgyUsage(ctx context.Context) ([]byte, error) {
+	return platformAgyOutput(ctx, "usage", "--json")
+}
+
+// PlatformAgyModels queries only the trusted platform CLI, under the same
+// lock and network guard used to refresh its account login.
+func PlatformAgyModels(ctx context.Context) ([]domain.CLIModel, error) {
+	platformAgyMu.Lock()
+	defer platformAgyMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	output, err := platformAgyOutput(ctx, "models")
+	if err != nil || len(output) > 2<<20 {
+		return nil, errors.New("platform AGY model query failed")
+	}
+	return antigravityLoginModels(string(output)), nil
+}
+func platformAgyOutput(ctx context.Context, args ...string) ([]byte, error) {
 	home := os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME")
 	if home == "" {
 		return nil, errors.New("platform AGY disabled")
 	}
-	cmd := exec.CommandContext(ctx, "agy", "usage", "--json")
+	cmd := exec.CommandContext(ctx, "agy", args...)
+	cmd.WaitDelay = time.Second
 	cmd.Dir = home
 	cmd.Env = append(os.Environ(), "HOME="+home, "SSH_CONNECTION=127.0.0.1 0 127.0.0.1 0")
 	return cmd.Output()
