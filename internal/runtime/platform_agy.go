@@ -3,7 +3,6 @@ package runtime
 import (
 	"agentflow/internal/domain"
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -45,49 +44,6 @@ func agyRelay(ctx context.Context, raw string) (string, string, error) {
 	return "", "", errors.New("AGY internal relay unavailable")
 }
 
-func platformAgyLogin() ([]byte, error) {
-	home := os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME")
-	if home == "" {
-		return nil, errors.New("platform AGY disabled")
-	}
-	dir, err := os.OpenRoot(filepath.Join(home, ".gemini", "antigravity-cli"))
-	if err != nil {
-		return nil, err
-	}
-	defer dir.Close()
-	// AGY 1.6 may keep the old login file intact and renew only the unified
-	// file. Re-read both after each CLI refresh. Never join different logins.
-	legacy, legacyErr := readRootLoginFile(dir, antigravityTokenFile)
-	unified, unifiedErr := readRootLoginFile(dir, antigravityUnifiedTokenFile)
-	if os.IsNotExist(unifiedErr) {
-		return legacy, legacyErr
-	}
-	if unifiedErr != nil {
-		return nil, unifiedErr
-	}
-	if os.IsNotExist(legacyErr) {
-		return unified, nil
-	}
-	if legacyErr != nil {
-		return nil, legacyErr
-	}
-	if !sameAntigravityLogin(legacy, unified) {
-		return nil, errors.New("platform AGY login files disagree")
-	}
-	expiry := func(data []byte) time.Time {
-		login, err := parseAntigravityLogin(data)
-		var expires time.Time
-		if err == nil && login.Token.Access != "" {
-			_ = json.Unmarshal(login.Token.Expiry, &expires)
-		}
-		return expires
-	}
-	if expiry(legacy).After(expiry(unified)) {
-		return legacy, nil
-	}
-	return unified, nil
-}
-
 func PlatformLoginReady(provider string) bool {
 	switch provider {
 	case "codex":
@@ -96,12 +52,15 @@ func PlatformLoginReady(provider string) bool {
 		if _, err := exec.LookPath("agy"); err != nil {
 			return false
 		}
-		data, err := platformAgyLogin()
-		if err != nil {
+		home := os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME")
+		if home == "" || os.Getenv("LOOPFORGE_AGY_RUNTIME_IMAGE") == "" || os.Getenv("LOOPFORGE_AGY_RUNTIME_VOLUME") == "" {
 			return false
 		}
-		_, err = parseAntigravityLogin(data)
-		return err == nil
+		for _, name := range []string{antigravityUnifiedTokenFile, antigravityTokenFile} {
+			if info, err := os.Lstat(filepath.Join(home, ".gemini", "antigravity-cli", name)); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -138,42 +97,4 @@ func platformAgyOutput(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.Dir = home
 	cmd.Env = append(os.Environ(), "HOME="+home, "SSH_CONNECTION=127.0.0.1 0 127.0.0.1 0")
 	return cmd.Output()
-}
-
-// Only the trusted CLI in the account home can refresh this login. Never
-// expose the persistent refresh token to a conversation or accept writeback.
-func platformAgySession() ([]byte, error) {
-	platformAgyMu.Lock()
-	defer platformAgyMu.Unlock()
-	for attempt := 0; attempt < 2; attempt++ {
-		data, err := platformAgyLogin()
-		if err != nil {
-			return nil, err
-		}
-		login, err := parseAntigravityLogin(data)
-		if err != nil {
-			return nil, err
-		}
-		var expires time.Time
-		if login.Token.Access != "" && json.Unmarshal(login.Token.Expiry, &expires) == nil && expires.After(time.Now().Add(30*time.Second)) {
-			var record struct {
-				AuthMethod string `json:"auth_method"`
-				Unified    bool   `json:"unified"`
-				Token      any    `json:"token"`
-			}
-			record.AuthMethod = login.AuthMethod
-			record.Unified = true
-			record.Token = map[string]any{"access_token": login.Token.Access, "token_type": login.Token.Type, "expiry": login.Token.Expiry, "refresh_token": "platform-managed"}
-			return json.Marshal(record)
-		}
-		if attempt == 0 {
-			ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
-			_, err = platformAgyUsage(ctx)
-			cancel()
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	return nil, errors.New("platform AGY login expired")
 }

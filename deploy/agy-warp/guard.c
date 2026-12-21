@@ -80,6 +80,9 @@ int main(int argc,char **argv){
     if(pid==0){
         close(fd);
         if(prctl(PR_SET_PDEATHSIG,SIGKILL)||getppid()!=parent)_exit(125);
+#ifdef LOOPFORGE_AGY_SHELL
+        execv("/bin/sh",argv);
+#else
         // Docker workspaces use the read-only, platform-mounted CLI directory.
         char path[4096];
         ssize_t size=readlink("/proc/self/exe",path,sizeof path-1);
@@ -89,6 +92,7 @@ int main(int argc,char **argv){
         if(!file||file-path>4000)fail("AGY launcher path");
         strcpy(file+1,"agy.native");
         execv(path,argv);
+#endif
         fail("AGY binary");
     }
     child=pid;

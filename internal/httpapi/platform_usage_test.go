@@ -43,6 +43,8 @@ func TestPlatformAgyAccess(t *testing.T) {
 	t.Setenv("LOOPFORGE_PLATFORM_CODEX_OWNER", fmt.Sprint(f.user.ID))
 	t.Setenv("CODEX_HOME", dir)
 	t.Setenv("LOOPFORGE_PLATFORM_AGY_HOME", dir)
+	t.Setenv("LOOPFORGE_AGY_RUNTIME_IMAGE", "test")
+	t.Setenv("LOOPFORGE_AGY_RUNTIME_VOLUME", "test")
 	t.Setenv("PATH", dir)
 	if err := os.MkdirAll(filepath.Join(dir, ".gemini/antigravity-cli"), 0700); err != nil {
 		t.Fatal(err)
@@ -67,7 +69,7 @@ func TestPlatformAgyAccess(t *testing.T) {
 		if err := f.s.SetPlatformCodexGrant(f.user.ID, "demo-agy", enabled); err != nil {
 			t.Fatal(err)
 		}
-		if h.assistantUsesRunnerLogin(91, cloud, "agy", "demo-agy") != enabled || engine.ExecutorCredentials(f.s, 91, "demo-agy")("agy") != enabled {
+		if h.assistantUsesRunnerLogin(91, cloud, "agy", "demo-agy") || engine.ExecutorCredentials(f.s, 91, "demo-agy")("agy") {
 			t.Fatal("project authorization", enabled)
 		}
 	}

@@ -727,7 +727,11 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 	if spec != nil {
 		command.Argv[0] = conversationBinary(command.Provider)
 	}
-	if forward != nil && req.Token != "" {
+	hosted := hostedAgy(command.Provider, req.Command.RunnerLogin)
+	if hosted && !command.AgentCLI.ReadOnly && (sb == nil || sandboxDriver(sb) != "docker" || forward == nil || req.Token == "") {
+		return ConversationProcessResult{}, errors.New("平台 AGY 需要已授权的 Docker 工作区")
+	}
+	if !hosted && forward != nil && req.Token != "" {
 		if command.Provider == AgentCLIKimi {
 			forwardApproval := forward
 			forward = func(ctx context.Context, token string, body json.RawMessage) (json.RawMessage, error) {
@@ -774,7 +778,7 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 	// These providers load hooks/extensions from persistent HOME in platform
 	// mode too. Refresh them on every start so returning from a workspace never
 	// runs a stale hook (Pi's codemode wrapper must reach its concrete tools).
-	if spec != nil || command.Provider == AgentCLIKimi || command.Provider == AgentCLIPi || command.Provider == AgentCLIOpenCode || command.Provider == AgentCLICursor || command.Provider == AgentCLIAntigravity || command.Provider == AgentCLIZCode {
+	if !hosted && (spec != nil || command.Provider == AgentCLIKimi || command.Provider == AgentCLIPi || command.Provider == AgentCLIOpenCode || command.Provider == AgentCLICursor || command.Provider == AgentCLIAntigravity || command.Provider == AgentCLIZCode) {
 		command, err = InstallConversationApproval(root, command.Provider, command)
 		if err != nil {
 			return ConversationProcessResult{}, err
@@ -785,7 +789,7 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 			return ConversationProcessResult{}, err
 		}
 	}
-	if spec != nil {
+	if spec != nil && !hosted {
 		binary, err := ensureConversationCLI(procCtx, sb, command.Provider, filepath.Join(root, "home"))
 		if err != nil {
 			return ConversationProcessResult{}, &ConversationWorkspaceSetupError{Cause: err}
@@ -813,7 +817,7 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 		return ConversationProcessResult{}, fmt.Errorf("该 CLI 不支持使用执行机器的本机登录")
 	}
 	if supported {
-		cleanupLogin, localEnv, err = prepareConversationRunnerLogin(root, login, req.Command.RunnerLogin, spec != nil && spec.Profile.Driver == domain.SandboxDriverDocker)
+		cleanupLogin, localEnv, err = prepareConversationRunnerLogin(root, login, req.Command.RunnerLogin && !hosted, spec != nil && spec.Profile.Driver == domain.SandboxDriverDocker)
 		if err != nil {
 			return ConversationProcessResult{}, err
 		}
@@ -821,7 +825,7 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 			command.CredentialBindings = slices.DeleteFunc(slices.Clone(command.CredentialBindings), func(binding CredentialBinding) bool {
 				return binding == login.binding
 			})
-			if command.Provider == AgentCLIAntigravity && command.AgentCLI.ReadOnly {
+			if !hosted && command.Provider == AgentCLIAntigravity && command.AgentCLI.ReadOnly {
 				settings, _ := json.Marshal(map[string]any{"permissions": agyChatPermissions})
 				command.Argv = insertBeforeFlag(command.Argv, "-p", "--settings", string(settings))
 			}
@@ -974,7 +978,10 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 				}
 			})()
 		}
-		if sb != nil {
+		if hosted {
+			command.Argv = nativeArgv
+			_, runErr = runHostedAgy(procCtx, command, WithSandboxCredentials(sb, req.Command.Credentials), req.Token, forward, root, nil, sink)
+		} else if sb != nil {
 			_, runErr = WithSandboxCredentials(sb, req.Command.Credentials).Exec(procCtx, command, sink)
 		} else {
 			_, runErr = ExecuteLocalCommand(procCtx, filepath.Join(root, "ws"), command, req.Command.Credentials, sink)
@@ -1074,7 +1081,7 @@ func conversationBinary(provider string) string {
 	}
 }
 
-func startConversationRelay(ctx context.Context, token string, forward ConversationToolForward, docker bool) (string, func(), error) {
+func startConversationRelay(ctx context.Context, token string, forward ConversationToolForward, docker bool, routes ...map[string]http.Handler) (string, func(), error) {
 	address := "127.0.0.1:0"
 	if docker {
 		address = "0.0.0.0:0"
@@ -1084,6 +1091,12 @@ func startConversationRelay(ctx context.Context, token string, forward Conversat
 		return "", nil, err
 	}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, handlers := range routes {
+			if handler := handlers[r.URL.Path]; handler != nil {
+				handler.ServeHTTP(w, r)
+				return
+			}
+		}
 		if r.URL.Path != "/internal/agent-tools/"+token+"/mcp" || r.Method != "POST" {
 			http.NotFound(w, r)
 			return

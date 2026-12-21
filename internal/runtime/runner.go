@@ -125,7 +125,11 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	if agyMCP != "" {
 		command = WithCommandEnvironment(command, map[string]string{"LF_AGY_MCP_RELAY": agyMCP})
 	}
-	if options.RunnerLogin && command.Provider == AgentCLIAntigravity {
+	hosted := hostedAgy(command.Provider, options.RunnerLogin)
+	if hosted && driver != "docker" {
+		return "", errors.New("平台 AGY 需要 Docker 工作区")
+	}
+	if !hosted && options.RunnerLogin && command.Provider == AgentCLIAntigravity {
 		if !PlatformLoginReady(command.Provider) {
 			return "", fmt.Errorf("平台 AGY 登录不可用")
 		}
@@ -228,7 +232,12 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 		lastActivity.Store(time.Now().UnixNano())
 		adapter.Handle(event)
 	}
-	raw, err := sb.Exec(execCtx, command, handleEvent)
+	var raw string
+	if hosted {
+		raw, err = runHostedAgy(execCtx, command, sb, "", nil, filepath.Join(sb.Workspace(), compiled.AgentRoot), assets.MCPServers, handleEvent)
+	} else {
+		raw, err = sb.Exec(execCtx, command, handleEvent)
+	}
 	adapter.finishCodeBuddyStream()
 	if stalledOut.Load() && ctx.Err() == nil {
 		return clipExecutorOutput(strings.TrimSpace(adapter.VisibleOutput())), fmt.Errorf("executor produced no output for %s (stall timeout)", stallTimeout)

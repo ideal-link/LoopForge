@@ -146,8 +146,7 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 	var keepAntigravity func([]byte) error
 	if login.binding == BindAgentCLI {
 		if os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME") != "" {
-			data, err = platformAgySession()
-			keepAntigravity = func([]byte) error { return nil }
+			return nil, nil, errors.New("平台 AGY 只能通过独立 CLI 服务运行")
 		} else {
 			data, keepAntigravity, err = readAntigravityRunnerLogin()
 		}

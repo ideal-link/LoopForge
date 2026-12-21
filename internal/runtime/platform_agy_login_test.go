@@ -1,95 +1,97 @@
 package runtime
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestPlatformAgyUnifiedLogin(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("LOOPFORGE_PLATFORM_AGY_HOME", home)
-	dir := filepath.Join(home, ".gemini", "antigravity-cli")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	put := func(name, data string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	check := func() {
-		t.Helper()
-		data, err := platformAgySession()
-		if err != nil {
-			t.Fatal(err)
-		}
-		login, err := parseAntigravityLogin(data)
-		if err != nil || login.Token.Access != "new-access" || login.Token.Refresh != "platform-managed" || login.Email != "" || strings.Contains(string(data), "original-refresh") {
-			t.Fatal("invalid platform session")
-		}
-	}
-	expired := strings.Replace(agyOriginalLogin, "2026-11", "2000-11", 1)
-	put(antigravityTokenFile, expired)
-	t.Setenv("PATH", home)
-	putScript := filepath.Join(home, "agy")
-	if err := os.WriteFile(putScript, []byte("#!/bin/sh\n[ \"$1\" = usage ] || exit 1\nprintf '%s' '"+agyRefreshedLogin+"' > .gemini/antigravity-cli/"+antigravityUnifiedTokenFile+"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	check()
-	if err := os.Remove(putScript); err != nil {
-		t.Fatal(err)
-	}
-	check()
-	if err := os.Remove(filepath.Join(dir, antigravityTokenFile)); err != nil {
-		t.Fatal(err)
-	}
-	check()
-	put(antigravityTokenFile, agyRefreshedLogin)
-	put(antigravityUnifiedTokenFile, expired)
-	check()
-	put(antigravityUnifiedTokenFile, strings.Replace(agyRefreshedLogin, "owner@", "another@", 1))
-	if _, err := platformAgySession(); err == nil {
-		t.Fatal("accepted mismatched platform logins")
-	}
-}
-
-func TestPlatformAgyIsolatedLoginCleanup(t *testing.T) {
+func TestPlatformAgyNoLoginCopies(t *testing.T) {
 	home, root := t.TempDir(), t.TempDir()
 	t.Setenv("LOOPFORGE_PLATFORM_AGY_HOME", home)
 	login, _ := runnerLoginSpec(AgentCLIAntigravity)
-	host := filepath.Join(home, login.dir)
-	temp := filepath.Join(root, "home", login.dir)
-	for _, dir := range []string{host, temp} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, antigravityUnifiedTokenFile), []byte(agyRefreshedLogin), 0600); err != nil {
+	dir := filepath.Join(root, "home", login.dir)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{login.file, antigravityUnifiedTokenFile, antigravityUnifiedTokenFile + "-session"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("stale"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cleanup, _, err := prepareConversationRunnerLogin(root, login, true)
+	if _, _, err := prepareConversationRunnerLogin(root, login, true); err == nil {
+		t.Fatal("unsafe fallback")
+	}
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatal("retained stale login")
+		}
+	}
+	if !hostedAgy("agy", true) || hostedAgy("codex", true) || hostedAgy("agy", false) {
+		t.Fatal("wrong login selection")
+	}
+}
+
+type agyFake struct {
+	Sandbox
+	calls int
+}
+
+func (*agyFake) Driver() string { return "docker" }
+func (f *agyFake) Exec(ctx context.Context, c CommandSpec, s EventSink) (string, error) {
+	f.calls++
+	if c.Argv[0] != "/guard/agy-shell" || c.Argv[2] != "pwd" || len(c.environment) != 0 {
+		return "", errors.New("invalid command")
+	}
+	return "/workspace", nil
+}
+func TestPlatformAgyWorkspace(t *testing.T) {
+	t.Setenv("LOOPFORGE_AGY_DOCKER_GUARD", "/guard/agy")
+	f := &agyFake{}
+	ctx := context.Background()
+	b := agyBridge{ctx: ctx, sandbox: f, readOnly: true}
+	if _, err := b.exec(ctx, "pwd"); err == nil {
+		t.Fatal("read only")
+	}
+	b.readOnly = false
+	b.forward = func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return nil, errors.New("offline")
+	}
+	if _, err := b.exec(ctx, "pwd"); err == nil {
+		t.Fatal("offline")
+	}
+	if f.calls != 0 {
+		t.Fatal("executed without approval")
+	}
+	b.forward = func(_ context.Context, _ string, raw json.RawMessage) (json.RawMessage, error) {
+		if !strings.Contains(string(raw), "agentflow/nativeApproval") {
+			t.Fatal("missing approval")
+		}
+		return json.RawMessage(`{"result":{"allow":true}}`), nil
+	}
+	out, err := b.exec(ctx, "pwd")
+	if err != nil || out != "/workspace" || f.calls != 1 {
+		t.Fatal(out, err)
+	}
+}
+func TestPlatformAgyFrame(t *testing.T) {
+	c := AgentCLICommand("agy", AgentCLICommandOptions{Prompt: "hello", RunnerLogin: true, Model: "gemini-4-neon-high"})
+	r, err := agyFrame(c, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(temp, antigravityUnifiedTokenFile)); !os.IsNotExist(err) {
-		t.Fatal("stale login retained")
+	raw, _ := io.ReadAll(r)
+	if strings.Contains(string(raw), "skip-permissions") || !strings.Contains(string(raw), agyExec) {
+		t.Fatal("invalid frame")
 	}
-	for _, name := range []string{antigravityUnifiedTokenFile, antigravityUnifiedTokenFile + "-session"} {
-		if err := os.WriteFile(filepath.Join(temp, name), []byte("sandbox"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := cleanup(); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{login.file, antigravityUnifiedTokenFile, antigravityUnifiedTokenFile + "-session"} {
-		if _, err := os.Stat(filepath.Join(temp, name)); !os.IsNotExist(err) {
-			t.Fatal("sandbox credential retained")
-		}
-	}
-	if data, err := os.ReadFile(filepath.Join(host, antigravityUnifiedTokenFile)); err != nil || string(data) != agyRefreshedLogin {
-		t.Fatal("shared login changed")
+	c.Argv = []string{"agy", "--settings", "{}", "-p", "ok"}
+	if _, err := agyFrame(c, nil, ""); err == nil {
+		t.Fatal("untrusted settings")
 	}
 }

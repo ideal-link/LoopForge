@@ -15,6 +15,8 @@ func TestPlatformModelRefresh(t *testing.T) {
 	t.Setenv("LOOPFORGE_PLATFORM_CODEX_OWNER", fmt.Sprint(f.user.ID))
 	t.Setenv("CODEX_HOME", dir)
 	t.Setenv("LOOPFORGE_PLATFORM_AGY_HOME", dir)
+	t.Setenv("LOOPFORGE_AGY_RUNTIME_IMAGE", "test")
+	t.Setenv("LOOPFORGE_AGY_RUNTIME_VOLUME", "test")
 	t.Setenv("PATH", dir)
 	if err := os.MkdirAll(filepath.Join(dir, ".gemini/antigravity-cli"), 0700); err != nil {
 		t.Fatal(err)

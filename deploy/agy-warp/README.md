@@ -27,3 +27,28 @@ The checks cover ordinary CLI behavior and inherited subprocesses. They
 are not a security boundary against deliberate evasion, privileged users,
 independent MCP services, or separately launched executables. A long-lived
 child that outlives its CLI loses the notification listener.
+
+## Owner CLI runtime
+
+Build the workspace command launcher with
+`gcc -O2 -static -s -DLOOPFORGE_AGY_SHELL guard.c -o agy-shell`.
+Install it alongside the mounted guard at `$LOOPFORGE_AGY_DOCKER_GUARD-shell`.
+Configure the owner through LOOPFORGE_PLATFORM_CODEX_OWNER. A Codex project
+grant never grants use of this personal AGY login.
+
+Set LOOPFORGE_PLATFORM_AGY_HOME to /data/platform-agy and
+LOOPFORGE_AGY_RUNTIME_VOLUME to the named Docker volume mounted at /data.
+Use the guarded official CLI to log in under this home. Set
+LOOPFORGE_AGY_RUNTIME_IMAGE to a trusted local image containing Python 3,
+the guard and the official CLI. Docker must support volume subpaths.
+Configure the conversation Docker network and the platform relay hostname
+as for the existing AGY gateway.
+
+The CLI container runs headless with its own login directory and a
+scope-specific conversations directory under platform-agy-sessions.
+It has no project mounts. Platform tools use the internal MCP relay.
+Workspace commands run through workspace_exec in the existing Docker
+sandbox. Chat commands go through the native approval endpoint. Custom
+startup flags and workspace-provided stdio servers are excluded from
+the credentialed runtime. The CLI needs write access to its own state
+for normal login renewal. Never mount /data into an agent workspace.
