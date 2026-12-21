@@ -42,10 +42,11 @@ func (r *ProjectsRepo) CreateProjectJoinRequest(projectID string, userID int64, 
 			return err
 		}
 		var archived struct {
-			ArchivedAt *time.Time `json:"archivedAt"`
+			OwnerPrivate bool       `json:"ownerPrivate"`
+			ArchivedAt   *time.Time `json:"archivedAt"`
 		}
 		_ = jsonUnmarshal(project.Payload, &archived)
-		if archived.ArchivedAt != nil {
+		if archived.OwnerPrivate || archived.ArchivedAt != nil {
 			return apperr.New(apperr.NotFound, "项目不存在或已删除")
 		}
 		if project.OwnerUserID != nil && *project.OwnerUserID == userID {
@@ -135,7 +136,7 @@ func (r *ProjectsRepo) ReviewProjectJoinRequest(id, reviewerID int64, admin, app
 		if err := jsonUnmarshal(project.Payload, &p); err != nil {
 			return err
 		}
-		if p.ArchivedAt != nil {
+		if p.OwnerPrivate || p.ArchivedAt != nil {
 			return apperr.New(apperr.NotFound, "项目不存在或已删除")
 		}
 		p.OwnerID = 0

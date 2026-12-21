@@ -769,6 +769,7 @@ export default function QuickAccessWizard({
   const [gitVerify, setGitVerify] = useState(null);
   const [projectMode, setProjectMode] = useState("existing");
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
+  const [ownerPrivate, setOwnerPrivate] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectId, setNewProjectId] = useState("");
   const [newProjectKey, setNewProjectKey] = useState("");
@@ -964,6 +965,7 @@ export default function QuickAccessWizard({
         setRepositories(Array.isArray(reposRes) ? reposRes : []);
         const nextWorkflows = Array.isArray(workflowsRes) ? workflowsRes : [];
         setWorkflows(nextWorkflows);
+        setOwnerPrivate(false);
         setProjectAgents(Array.isArray(agentsRes) ? agentsRes : []);
         const actor = userId == null ? null : { id: userId, isPlatformAdmin, platformRole };
         const mine = nextProjects.filter((project) => canChatInProject(project, actor));
@@ -1285,6 +1287,7 @@ export default function QuickAccessWizard({
             id,
             key,
             name: newProjectName.trim(),
+            ownerPrivate: Boolean(user?.isPlatformOwner && ownerPrivate),
             description: "",
             color: "#536dfe",
             ownerId: Number(user?.id) || 0,
@@ -1896,6 +1899,12 @@ export default function QuickAccessWizard({
                           key="create"
                           className="qa-section qa-grid-3 qa-fade-in"
                         >
+                          {user?.isPlatformOwner && (
+                            <label style={{ gridColumn: "1 / -1" }}>
+                              <input type="checkbox" checked={ownerPrivate} onChange={(e) => setOwnerPrivate(e.target.checked)} />{" "}
+                              {uiText("私密项目 · 仅你可见，创建后不能更改可见性、添加成员或转让。", "Private project · Only you can access it. Visibility is permanent. Members and transfers are disabled.")}
+                            </label>
+                          )}
                           <label className="qa-field">
                             <span className="qa-label">
                               {uiText("项目名称", "Project name")} <em>*</em>

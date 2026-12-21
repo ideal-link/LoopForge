@@ -128,7 +128,7 @@ func (h *knowledgeHandlers) legacyCandidates(c *gin.Context) {
 func (h *knowledgeHandlers) legacySubmissions(c *gin.Context) {
 	svc := h.legacyService()
 	if c.Request.Method == http.MethodGet {
-		c.JSON(http.StatusOK, svc.Submissions(c.Query("projectId"), c.Query("status")))
+		c.JSON(http.StatusOK, withoutPrivate(c.Request, svc.Submissions(c.Query("projectId"), c.Query("status")), func(v domain.KnowledgeSubmission) string { return v.ProjectID }))
 		return
 	}
 	var input knowledge.LegacySubmissionInput

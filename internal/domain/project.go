@@ -24,6 +24,7 @@ type Project struct {
 	// expose it as the default combo so old projects keep working.
 	SOPBindings         []IssueSOPBinding `json:"sopBindings,omitempty"`
 	DefaultRepositoryID string            `json:"defaultRepositoryId,omitempty"`
+	OwnerPrivate        bool              `json:"ownerPrivate,omitempty"`
 	OwnerID             int64             `json:"ownerId,omitempty"`
 	Members             []ProjectMember   `json:"members,omitempty"`
 	// MembersVersion is an opaque snapshot token for replacing the member list.

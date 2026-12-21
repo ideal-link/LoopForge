@@ -16,6 +16,9 @@ import (
 // keys), so only the project's writers may create, edit, run or delete them,
 // and only its members may read their prompts.
 func (h *scheduleHandlers) scheduleProjectAllowed(r *http.Request, id string, write bool) bool {
+	if hiddenProject(r, id) {
+		return false
+	}
 	user, authenticated := h.requestUser(r, true)
 	if !authenticated || user == nil {
 		return !authRequired()
@@ -64,6 +67,7 @@ func (h *scheduleHandlers) requireScheduleJob(c *gin.Context, job domain.Schedul
 	return false
 }
 func (h *scheduleHandlers) visibleScheduleJobs(r *http.Request, jobs []domain.ScheduleJob) []domain.ScheduleJob {
+	jobs = withoutPrivate(r, jobs, func(v domain.ScheduleJob) string { return v.ProjectID })
 	if h == nil || h.deps == nil || h.repo == nil || len(jobs) == 0 {
 		return []domain.ScheduleJob{}
 	}

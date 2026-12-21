@@ -153,6 +153,10 @@ func (h *usersHandlers) platformAdmins(c *gin.Context) {
 	}
 	role := strings.ToLower(strings.TrimSpace(req.Role))
 	if role == "" || role == "none" || role == "revoke" {
+		if u, ok := h.repo.UserByLoginName(login); ok && u.ID == platformOwnerID() {
+			c.JSON(403, gin.H{"error": "不可撤销平台 Owner 权限"})
+			return
+		}
 		if err := h.repo.RevokePlatformAdmin(login); err != nil {
 			respond(c, err)
 			return

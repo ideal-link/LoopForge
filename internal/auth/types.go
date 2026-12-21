@@ -23,6 +23,7 @@ type User struct {
 	DeptID          int       `json:"deptId"`
 	DeptName        string    `json:"deptName"`
 	IsGuest         bool      `json:"isGuest"`
+	IsPlatformOwner bool      `json:"isPlatformOwner,omitempty"`
 	IsPlatformAdmin bool      `json:"isPlatformAdmin,omitempty"`
 	AuthTime        time.Time `json:"authTime"`
 	AvatarURL       string    `json:"avatarUrl,omitempty"`

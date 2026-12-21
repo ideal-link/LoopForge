@@ -119,6 +119,15 @@ function assertFooterLayout(step){
   ctx.openProjectWizard();
   assert.equal(W().step,"basic");
   const basic=html();
+  assert.ok(!basic.includes('name="ownerPrivate"'));
+  ctx.state.currentUser.isPlatformOwner=true;
+  ctx.renderProjectWizard();
+  assert.match(html(),/name="ownerPrivate"/);
+  ctx.syncProjectWizardField({name:"ownerPrivate",checked:true});
+  assert.equal(W().draft.ownerPrivate,true);
+  ctx.syncProjectWizardField({name:"ownerPrivate",checked:false});
+  ctx.state.currentUser.isPlatformOwner=false;
+  ctx.renderProjectWizard();
   assert.match(basic,/role="dialog" aria-modal="true"/);
   assert.match(basic,/第 1 步，共 4 步/);
   assert.match(basic,/name="name"/);

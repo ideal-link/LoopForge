@@ -23,6 +23,9 @@ type insightsHandlers struct{ *deps }
 const insightIngestPath = "/api/insights/v1/ingest"
 
 func (h *insightsHandlers) manageProject(c *gin.Context, projectID string) bool {
+	if !allowPrivateProjects(c, projectID) {
+		return false
+	}
 	user, ok := h.requestUser(c.Request, true)
 	if !ok {
 		c.JSON(401, gin.H{"error": "请先登录"})

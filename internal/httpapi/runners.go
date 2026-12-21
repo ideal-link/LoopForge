@@ -230,6 +230,10 @@ func (h *runnersHandlers) runners(c *gin.Context) {
 	user, signedIn := h.requestUser(c.Request, true)
 	if !mine && projectID == "" && (!signedIn || h.isPlatformAdmin(c.Request)) {
 		list := domain.PublicRunners(h.repo.Runners())
+		for i := range list {
+			list[i].SharedProjectIDs = withoutPrivate(c.Request, list[i].SharedProjectIDs, func(id string) string { return id })
+			list[i].CodexLoginProjectIDs = withoutPrivate(c.Request, list[i].CodexLoginProjectIDs, func(id string) string { return id })
+		}
 		if !signedIn {
 			for i := range list {
 				list[i].SharedProjectIDs = nil
@@ -399,6 +403,9 @@ func (h *runnersHandlers) runnerSharedProjectsSet(c *gin.Context) {
 		return
 	}
 	id := strings.TrimSpace(c.Param("id"))
+	if !allowPrivateProjects(c, input.ProjectIDs...) || !allowPrivateProjects(c, input.CodexLoginProjectIDs...) {
+		return
+	}
 	if err := h.repo.SetRunnerProjectGrants(id, user.ID, input.ProjectIDs, input.CodexLoginProjectIDs); err != nil {
 		if errors.Is(err, repo.ErrRunnerProjectDenied) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "只能共享给你有写权限的项目"})
@@ -1017,6 +1024,20 @@ func (h *runnersHandlers) runnerTasksCollection(c *gin.Context) {
 	switch c.Request.Method {
 	case http.MethodGet:
 		tasks := h.repo.RunnerTasks()
+		if len(hiddenProjects(c.Request)) > 0 {
+			ids := make([]string, 0, len(tasks))
+			for _, task := range tasks {
+				if task.RunID != "" {
+					ids = append(ids, task.RunID)
+				}
+			}
+			projects, err := h.repo.RunProjectIDs(ids)
+			if err != nil {
+				respond(c, err)
+				return
+			}
+			tasks = withoutPrivate(c.Request, tasks, func(v domain.RunnerTask) string { return projects[v.RunID] })
+		}
 		for i := range tasks {
 			tasks[i] = domain.PublicRunnerTask(tasks[i])
 			if len(tasks[i].Prompt) > 512 {
@@ -1306,6 +1327,12 @@ func (h *runnersHandlers) requireRunnerTaskAdmin(c *gin.Context) bool {
 // user (userAccessAuth), not the runner session.
 // 路由: g.POST("/api/runners/tasks/:id/cancel", h.runnerTaskCancel)
 func (h *runnersHandlers) runnerTaskCancel(c *gin.Context) {
+	if len(hiddenProjects(c.Request)) > 0 {
+		task, _ := h.repo.RunnerTask(c.Param("id"))
+		if run, ok := h.repo.RunState(task.RunID); ok && !allowPrivateProjects(c, run.ExecutionContext.ProjectID) {
+			return
+		}
+	}
 	if !h.requireRunnerTaskAdmin(c) {
 		return
 	}

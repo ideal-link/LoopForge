@@ -20,6 +20,9 @@ import (
 // Projects with neither an owner nor members are shared. Authenticated
 // requests without a user identity (service tokens) are allowed.
 func (d deps) requireProjectWriter(c *gin.Context, projectIDs ...string) bool {
+	if !allowPrivateProjects(c, projectIDs...) {
+		return false
+	}
 	if !authRequired() {
 		return true
 	}
@@ -39,6 +42,9 @@ func (d deps) requireProjectWriter(c *gin.Context, projectIDs ...string) bool {
 // Read access does not grant permission to execute agents in a run workspace.
 // Keep the same predicate for HTTP writes and assistant execution preparation.
 func (d deps) projectWriterAllowed(c *gin.Context, projectID string, userID int64) bool {
+	if hiddenProject(c.Request, projectID) {
+		return false
+	}
 	if !authRequired() || projectID == "" || d.isPlatformAdmin(c.Request) {
 		return true
 	}
@@ -48,6 +54,9 @@ func (d deps) projectWriterAllowed(c *gin.Context, projectID string, userID int6
 // speakerProjectWriter applies projectWriterAllowed to the speaker of an agent
 // tool session, which carries the user instead of an HTTP request.
 func (d deps) speakerProjectWriter(projectID string, user domain.User, userID int64) bool {
+	if p, ok := d.repo.Project(projectID); ok && p.OwnerPrivate {
+		return userID > 0 && userID == p.OwnerID && userID == platformOwnerID() && user.ID == userID && d.repo.IsPlatformAdmin(user.LoginName)
+	}
 	if !authRequired() || projectID == "" {
 		return true
 	}
@@ -67,6 +76,9 @@ func (d deps) projectMemberWrites(projectID string, userID int64) bool {
 // identity, open projects (neither owner nor members), and project
 // owners/members (including viewers) are allowed.
 func (d deps) projectReadAllowed(r *http.Request, p domain.Project) bool {
+	if p.OwnerPrivate {
+		return p.OwnerID == platformOwnerID() && d.isPlatformOwner(r)
+	}
 	if !authRequired() || d.isPlatformAdmin(r) {
 		return true
 	}
@@ -77,44 +89,40 @@ func (d deps) projectReadAllowed(r *http.Request, p domain.Project) bool {
 	return (p.OwnerID == 0 && len(p.Members) == 0) || p.HasMember(user.ID)
 }
 
-// visibleProjectIDSet returns the set of project IDs readable by r and whether
-// filtering is active (false for platform admins, service tokens, or when auth
-// is disabled).
+// Administrators still need a scoped list when an Owner project is hidden.
 func (d deps) visibleProjectIDSet(r *http.Request) (map[string]bool, bool) {
-	if !authRequired() || d.isPlatformAdmin(r) {
-		return nil, false
-	}
-	user, ok := d.requestUser(r, true)
-	if !ok {
+	_, identified := d.requestUser(r, true)
+	if len(hiddenProjects(r)) == 0 && (!authRequired() || !identified || d.isPlatformAdmin(r)) {
 		return nil, false
 	}
 	allowed := map[string]bool{}
-	for _, p := range d.repo.Projects() {
-		if (p.OwnerID == 0 && len(p.Members) == 0) || p.HasMember(user.ID) {
-			allowed[p.ID] = true
-		}
+	for _, p := range d.filterVisibleProjects(r, d.repo.Projects()) {
+		allowed[p.ID] = true
 	}
 	return allowed, true
 }
 
 func (d deps) filterVisibleProjects(r *http.Request, projects []domain.Project) []domain.Project {
-	if !authRequired() || d.isPlatformAdmin(r) {
-		return projects
-	}
 	user, ok := d.requestUser(r, true)
-	if !ok {
-		return projects
-	}
+	unrestricted := !authRequired() || !ok || d.isPlatformAdmin(r)
 	out := make([]domain.Project, 0, len(projects))
 	for _, p := range projects {
-		if (p.OwnerID == 0 && len(p.Members) == 0) || p.HasMember(user.ID) {
-			out = append(out, p)
+		if p.OwnerPrivate {
+			if !d.projectReadAllowed(r, p) {
+				continue
+			}
+		} else if !unrestricted && !(p.OwnerID == 0 && len(p.Members) == 0) && !p.HasMember(user.ID) {
+			continue
 		}
+		out = append(out, p)
 	}
 	return out
 }
 
 func (d deps) requireProjectReader(c *gin.Context, projectIDs ...string) bool {
+	if !allowPrivateProjects(c, projectIDs...) {
+		return false
+	}
 	if !authRequired() || d.isPlatformAdmin(c.Request) {
 		return true
 	}
@@ -199,7 +207,7 @@ func (d deps) runWriteGuard() gin.HandlerFunc {
 			issueProject = issue.ProjectID
 		}
 		projectID := domain.RunProjectID(run, issueProject)
-		if projectID == "" && authRequired() && (path == "/api/runs/:id/preview" || strings.HasPrefix(path, "/api/runs/:id/preview/")) {
+		if projectID == "" && (len(hiddenProjects(c.Request)) > 0 || authRequired() && (path == "/api/runs/:id/preview" || strings.HasPrefix(path, "/api/runs/:id/preview/"))) {
 			if stored, ok := d.repo.PreviewByRun(id); ok {
 				projectID = strings.TrimSpace(stored.ProjectID)
 			}

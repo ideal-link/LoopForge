@@ -102,6 +102,9 @@ func registerEvolutionRoutes(g *gin.Engine, h *evolutionHandlers) {
 // requireProjectReader allows platform admins, ownerless projects, the
 // owner and every member (viewers included).
 func (h *evolutionHandlers) requireProjectReader(c *gin.Context, projectID string) bool {
+	if !allowPrivateProjects(c, projectID) {
+		return false
+	}
 	projectID = strings.TrimSpace(projectID)
 	if projectID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请先选择项目"})

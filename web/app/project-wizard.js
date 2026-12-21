@@ -249,7 +249,7 @@ function projectWizardRailHTML(w){
     const active=i===cur,done=!active&&!!w.done[s.id],skipped=!active&&!done&&!!w.skipped[s.id];
     return `<li class="pw-step${active?' is-active':''}${done?' is-done':''}${skipped?' is-skipped':''}"${active?' aria-current="step"':''}><span class="pw-step-mark">${done?pwIcon('check',13,2.6):s.id==='done'?pwIcon('flag',13,2.2):i+1}</span><div class="pw-step-copy"><div class="pw-step-title">${s.title}</div><div class="pw-step-desc">${skipped?pwText('<i>已跳过</i> · 可在项目设置补充','<i>Skipped</i> · Available in project settings'):s.desc}</div></div></li>`;
   }).join('');
-  return `<aside class="pw-rail"><div class="pw-rail-head"><div class="pw-brand">${pwIcon('folder',20,1.9)}</div><h2 id="projectWizardLabel">新建项目</h2><p>只需名称即可创建，再按步骤绑定仓库、邀请成员。</p></div><ol class="pw-steps">${steps}</ol><p class="pw-rail-foot">所有配置之后都能在项目设置里修改。</p></aside>`;
+  return `<aside class="pw-rail"><div class="pw-rail-head"><div class="pw-brand">${pwIcon('folder',20,1.9)}</div><h2 id="projectWizardLabel">新建项目</h2><p>只需名称即可创建，再按步骤绑定仓库、邀请成员。</p></div><ol class="pw-steps">${steps}</ol><p class="pw-rail-foot">${state.currentUser?.isPlatformOwner?'请在创建前确认可见性，创建后无法更改。':'所有配置之后都能在项目设置里修改。'}</p></aside>`;
 }
 function projectWizardHeadHTML(w,title,lede){
   const step=projectWizardStepIndex(w.step)+1,total=projectWizardSteps().length-1;
@@ -262,6 +262,7 @@ function projectWizardBasicHTML(w){
   const identity=pwCard('项目身份','项目在工作台、需求和通知里的显示方式',projectWizardNamePill(d.name),
     pwField('项目名称',`<input class="pw-input" id="pwName" name="name" value="${escapeHTML(d.name||'')}" maxlength="80" placeholder="例如 Web Console" autocomplete="off">`,{for:'pwName',required:true})
     +pwField('品牌色',swatches)
+    +(state.currentUser?.isPlatformOwner?pwField('项目可见性',`<label><input type="checkbox" name="ownerPrivate"${d.ownerPrivate?' checked':''}> ${pwText('私密项目','Private project')}</label>`,{hint:pwText('仅你可见，其他管理员也无法访问。创建后不能更改可见性、添加成员或转让。','Only you can access this project. Visibility is permanent. Members and transfers are disabled.')}):'')
     +pwField('项目说明',`<textarea class="pw-input" id="pwDescription" name="description" rows="3" placeholder="${pwText('可选，这个项目负责什么？Agent 会把它作为上下文。','Optional context about what this project covers.')}">${escapeHTML(d.description||'')}</textarea>`,{for:'pwDescription'}));
   const owner=Number(state.currentUser?.id)?'':pwField('项目 Owner',userCombobox('ownerId',d.ownerId,'请选择项目 Owner'),{required:true,hint:'项目的默认责任人，创建后可在项目成员中调整。'});
   const defaults=pwCard('默认设置','新建需求时自动带上的流程',pwPill('已预选','ok'),
@@ -288,6 +289,7 @@ function projectWizardReposHTML(w){
 }
 function projectWizardPeoplePill(d){const count=projectPeopleIds(d).length;return pwPill(pwText(`${count} 位`,`People: ${count}`),count>1?'ok':'',' data-pw-people-pill')}
 function projectWizardMembersHTML(w){
+  if(w.draft.ownerPrivate)return projectWizardHeadHTML(w,'私密项目',pwText('仅你可以访问此项目，无需添加成员。','Only you can access this project.'));
   const d=w.draft,owner=userById(d.ownerId);
   const rows=(d.members||[]).map((m,i)=>`<div class="member-row pw-member" data-pw-member="${i}"><span class="member-avatar">${userAvatarHTML(userById(m.userId),48)}</span><span class="pw-member-kind">成员</span>${userCombobox(`member-${i}`,m.userId,'请选择项目成员')}<button type="button" class="pw-member-rm" data-pw-member-remove="${i}" title="移除成员" aria-label="移除成员">${pwIcon('x',14)}</button></div>`).join('');
   const body=`<div class="member-row pw-member is-owner"><span class="member-avatar owner">${userAvatarHTML(owner,48)}</span><span class="pw-member-kind is-owner">Owner</span>${userCombobox('ownerId',d.ownerId,'请选择项目 Owner')}<span></span></div>${rows}<div><button type="button" class="pw-btn pw-btn-outline pw-btn-sm" data-pw-action="add-member"${w.saving?' disabled':''}>＋ 添加成员</button></div>`;
@@ -381,6 +383,7 @@ function focusProjectWizard(){
 }
 function syncProjectWizardField(t){
   const w=projectWizard,d=w.draft,name=t.name;
+  if(name==='ownerPrivate'){d.ownerPrivate=t.checked;return true}
   if(name==='repoUrl'||name==='repoBranch'||name==='repoIntegrate'){
     w.repo[{repoUrl:'url',repoBranch:'branch',repoIntegrate:'integrate'}[name]]=t.value;
     if(name==='repoUrl'){const hint=$('#projectWizard')?.querySelector('[data-pw-repo-hint]');if(hint)hint.innerHTML=projectWizardRepoHint(t.value)}

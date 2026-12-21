@@ -16,7 +16,7 @@ type projectCredentialsHandlers struct {
 
 func (d deps) projectCredentialAccess(req *http.Request, projectID string, userID int64) (use, manage bool) {
 	project, ok := d.repo.Project(projectID)
-	if !ok || project.ID != projectID {
+	if !ok || project.ID != projectID || (project.OwnerPrivate && !d.projectReadAllowed(req, project)) {
 		return false, false
 	}
 	return domain.ProjectCredentialAccess(project, userID, d.isPlatformAdmin(req))

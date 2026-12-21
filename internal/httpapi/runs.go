@@ -109,7 +109,7 @@ func (h *runsHandlers) workflowMetrics(c *gin.Context) {
 	if allowedProjects, restricted := h.visibleProjectIDSet(c.Request); restricted {
 		visible := make([]domain.WorkflowMetrics, 0, len(metrics))
 		for _, m := range metrics {
-			if wf, ok := h.repo.Workflow(m.WorkflowID); ok && !h.workflowVisible(wf, allowedProjects, true) {
+			if wf, ok := h.repo.Workflow(m.WorkflowID); ok && (hiddenProject(c.Request, wf.ProjectID) || !h.workflowVisible(wf, allowedProjects, true)) {
 				continue
 			}
 			visible = append(visible, m)

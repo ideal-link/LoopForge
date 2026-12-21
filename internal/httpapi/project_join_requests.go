@@ -94,6 +94,9 @@ func (h *projectsHandlers) joinRequests(c *gin.Context) {
 	projects := make(map[string]access)
 	out := make([]listedRequest, 0, len(all))
 	for _, v := range all {
+		if hiddenProject(c.Request, v.ProjectID) {
+			continue
+		}
 		a, seen := projects[v.ProjectID]
 		if !seen {
 			p, found := h.repo.Project(v.ProjectID)

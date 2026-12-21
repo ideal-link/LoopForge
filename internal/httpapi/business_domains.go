@@ -153,7 +153,7 @@ func (h *businessDomainsHandlers) report(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	projects := h.repo.Projects()
+	projects := withoutPrivate(c.Request, h.repo.Projects(), func(v domain.Project) string { return v.ID })
 	for _, p := range projects {
 		selected := requested == "all" || requested == p.BusinessDomainID || (requested == "unclassified" && p.BusinessDomainID == "")
 		allowed := admin || visible[p.BusinessDomainID] || (p.BusinessDomainID == "" && uid > 0 && p.OwnerID == uid)

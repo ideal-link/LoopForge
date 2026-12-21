@@ -124,6 +124,10 @@ func (h *usersHandlers) resetPlatformAccountPassword(c *gin.Context) {
 		return
 	}
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if id > 0 && id == platformOwnerID() && !h.isPlatformOwner(c.Request) {
+		c.JSON(403, gin.H{"error": "无法管理平台 Owner 账号"})
+		return
+	}
 	if err != nil || id <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "valid user id is required"})
 		return
@@ -165,6 +169,10 @@ func (h *usersHandlers) setPlatformAccountDisabled(c *gin.Context) {
 		return
 	}
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if id > 0 && id == platformOwnerID() && !h.isPlatformOwner(c.Request) {
+		c.JSON(403, gin.H{"error": "无法管理平台 Owner 账号"})
+		return
+	}
 	if err != nil || id <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "valid user id is required"})
 		return

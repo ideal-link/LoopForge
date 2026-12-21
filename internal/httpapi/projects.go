@@ -23,6 +23,9 @@ func (h *projectsHandlers) projects(c *gin.Context) {
 		if strings.EqualFold(strings.TrimSpace(c.Query("scope")), "all") {
 			out := make([]domain.Project, 0, len(all))
 			for _, p := range all {
+				if p.OwnerPrivate && !h.projectReadAllowed(r, p) {
+					continue
+				}
 				if h.projectReadAllowed(r, p) {
 					out = append(out, domain.PublicProject(p))
 				} else {
@@ -50,6 +53,24 @@ func (h *projectsHandlers) projects(c *gin.Context) {
 		}
 		v := body.Project
 		existing, exists := h.repo.Project(v.ID)
+		if exists && existing.OwnerPrivate {
+			if !h.projectReadAllowed(r, existing) {
+				if body.CreateOnly {
+					respond(c, apperr.New(apperr.Conflict, "项目标识已被占用，请换一个").With("code", "project_id_conflict"))
+					return
+				}
+				c.JSON(404, gin.H{"error": "项目不存在"})
+				return
+			}
+			v.OwnerPrivate = true
+		}
+		if v.OwnerPrivate {
+			if !h.isPlatformOwner(r) || (exists && !existing.OwnerPrivate) || (v.OwnerID != 0 && v.OwnerID != platformOwnerID()) || len(v.Members) > 0 {
+				c.JSON(403, gin.H{"error": "私密项目仅限平台 Owner 创建和使用，不能转让或添加成员"})
+				return
+			}
+			v.OwnerID = platformOwnerID()
+		}
 		if !exists {
 			if err := domain.ValidateResourceID(v.ID); err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "项目" + err.Error()})
@@ -306,7 +327,7 @@ func (h *projectsHandlers) restoreProject(c *gin.Context) {
 
 func (h *projectsHandlers) projectForArchive(c *gin.Context) (domain.Project, int64, bool) {
 	p, ok := h.repo.Project(c.Param("id"))
-	if !ok {
+	if !ok || (p.OwnerPrivate && !h.projectReadAllowed(c.Request, p)) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "项目不存在"})
 		return domain.Project{}, 0, false
 	}

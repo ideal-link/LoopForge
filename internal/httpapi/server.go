@@ -245,7 +245,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	if basicUser != "" && basicPass != "" {
 		g.Use(basicAuth(basicUser, basicPass))
 	}
-	g.Use(d.runWriteGuard(), d.assetWriteGuard())
+	g.Use(d.privateProjectGuard(), d.runWriteGuard(), d.assetWriteGuard())
 
 	g.GET("/api/notification-bots", api.notifications.bots)
 	g.POST("/api/notification-bots", api.notifications.bots)
@@ -918,6 +918,12 @@ func (s *Server) bootstrap(c *gin.Context) {
 			break
 		}
 	}
+	agents = withoutPrivate(c.Request, agents, func(v domain.AgentDefinition) string { return v.ProjectID })
+	rules = withoutPrivate(c.Request, rules, func(v domain.RuleDefinition) string { return v.ProjectID })
+	skills = withoutPrivate(c.Request, skills, func(v domain.SkillDefinition) string { return v.ProjectID })
+	sandboxes = withoutPrivate(c.Request, sandboxes, func(v domain.SandboxProfile) string { return v.ProjectID })
+	workflows = withoutPrivate(c.Request, workflows, func(v domain.WorkflowDefinition) string { return v.ProjectID })
+	scheduleJobs = withoutPrivate(c.Request, scheduleJobs, func(v domain.ScheduleJob) string { return v.ProjectID })
 	catalogProjects := projects
 	projects = s.filterVisibleProjects(c.Request, projects)
 	allowedProjects, restricted := s.visibleProjectIDSet(c.Request)

@@ -53,6 +53,9 @@ func (h *assistantHandlers) workbenchProjectAllowed(c *gin.Context, projectID st
 }
 
 func workbenchProjectAllowsUser(p domain.Project, userID int64, platformAdmin bool) bool {
+	if p.OwnerPrivate {
+		return userID > 0 && userID == platformOwnerID() && p.OwnerID == userID && platformAdmin
+	}
 	if platformAdmin || p.OwnerID == userID || (p.OwnerID == 0 && len(p.Members) == 0) {
 		return true
 	}
@@ -196,7 +199,7 @@ func (h *assistantHandlers) accessibleWorkbenchReference(c *gin.Context, userID 
 			project, shared = v.ProjectID, v.Shared || v.Generic
 		}
 	}
-	if !shared && !h.workbenchProjectAllowed(c, project, userID) {
+	if hiddenProject(c.Request, project) || (!shared && !h.workbenchProjectAllowed(c, project, userID)) {
 		return ref, "", fmt.Errorf("无权访问引用对象")
 	}
 	// A project conversation only sees its own project's objects plus shared
@@ -757,6 +760,9 @@ func (h *assistantHandlers) workbenchReferences(c *gin.Context) {
 		projectNames[p.ID] = p.Name
 	}
 	add := func(kind, id, name, objectProject string, shared bool) {
+		if hiddenProject(c.Request, objectProject) {
+			return
+		}
 
 		if task != nil && !h.taskReferenceAllowed(*task, kind, id) {
 			return

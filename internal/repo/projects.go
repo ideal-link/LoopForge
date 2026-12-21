@@ -33,6 +33,23 @@ func (r *ProjectsRepo) lockProjectInTx(tx *gorm.DB, id string) error {
 	return r.locking(tx).Select("id").Where("id = ?", id).First(&row).Error
 }
 
+// PrivateProjectOwners includes archived projects so their history stays private.
+func (r *ProjectsRepo) PrivateProjectOwners() (map[string]int64, error) {
+	var rows []projectRow
+	if err := r.DB.Select("id", "owner_user_id").Where("JSON_EXTRACT(payload, '$.ownerPrivate') = true").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		var id int64
+		if row.OwnerUserID != nil {
+			id = *row.OwnerUserID
+		}
+		out[strings.ToLower(row.ID)] = id
+	}
+	return out, nil
+}
+
 // Projects lists live projects; deleted (archived) ones are left out. Project
 // still returns an archived project so its history and restore keep working.
 func (r *ProjectsRepo) Projects() []domain.Project {
@@ -223,6 +240,9 @@ func (r *ProjectsRepo) writeProject(v domain.Project, createOnly bool) error {
 				v.CreatedAt = *current.Created
 			}
 		}
+		if v.OwnerPrivate && (v.OwnerID <= 0 || len(v.Members) != 0) {
+			return apperr.New(apperr.Conflict, "私密项目仅限平台 Owner 本人")
+		}
 		// Separate RSI settings endpoints own SOPDetection and EvolutionBudget;
 		// saving general project settings must never clear them.
 		v.SOPDetection = nil
@@ -231,6 +251,9 @@ func (r *ProjectsRepo) writeProject(v domain.Project, createOnly bool) error {
 			var stored domain.Project
 			if err := jsonUnmarshal(current.Payload, &stored); err != nil {
 				return err
+			}
+			if stored.OwnerPrivate != v.OwnerPrivate || (stored.OwnerPrivate && (current.OwnerUserID == nil || *current.OwnerUserID != v.OwnerID)) {
+				return apperr.New(apperr.Conflict, "私密属性和私密项目负责人不可变更")
 			}
 			if v.Positions == nil {
 				v.Positions = stored.Positions

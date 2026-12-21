@@ -27,6 +27,9 @@ type catalogHandlers struct {
 // canManageProjectRepositories mirrors project settings: only the project
 // owner or a platform administrator may change its repositories.
 func (h *catalogHandlers) canManageProjectRepositories(c *gin.Context, projectID string) bool {
+	if !allowPrivateProjects(c, projectID) {
+		return false
+	}
 	if !authRequired() {
 		return true
 	}
@@ -364,7 +367,7 @@ func (h *catalogHandlers) repository(c *gin.Context) {
 func (h *catalogHandlers) agents(c *gin.Context) {
 	lang := locale.Request(c.Request)
 	if c.Request.Method == http.MethodGet {
-		agents := h.repo.Agents()
+		agents := withoutPrivate(c.Request, h.repo.Agents(), func(v domain.AgentDefinition) string { return v.ProjectID })
 		if projectID := strings.TrimSpace(c.Query("projectId")); projectID != "" {
 			agents = filterAgentsForProject(agents, projectID)
 		}
@@ -777,7 +780,7 @@ func normalizeGlobalRule(st *repo.Store, v *domain.RuleDefinition) error {
 
 func (h *catalogHandlers) rules(c *gin.Context) {
 	if c.Request.Method == http.MethodGet {
-		items := h.repo.Rules()
+		items := withoutPrivate(c.Request, h.repo.Rules(), func(v domain.RuleDefinition) string { return v.ProjectID })
 		if projectID := strings.TrimSpace(c.Query("projectId")); projectID != "" {
 			items = filterOwnedByProject(items, projectID, func(item domain.RuleDefinition) string { return item.ProjectID })
 		}
@@ -833,7 +836,7 @@ func (h *catalogHandlers) rules(c *gin.Context) {
 }
 func (h *catalogHandlers) skills(c *gin.Context) {
 	if c.Request.Method == http.MethodGet {
-		items := h.repo.Skills()
+		items := withoutPrivate(c.Request, h.repo.Skills(), func(v domain.SkillDefinition) string { return v.ProjectID })
 		if projectID := strings.TrimSpace(c.Query("projectId")); projectID != "" {
 			if c.Query("includeShared") == "true" {
 				items = filterProjectCatalog(items, projectID, func(item domain.SkillDefinition) (string, bool) { return item.ProjectID, item.Shared })
@@ -1035,7 +1038,7 @@ func (h *catalogHandlers) executors(c *gin.Context) {
 func (h *catalogHandlers) sandboxes(c *gin.Context) {
 	lang := locale.Request(c.Request)
 	if c.Request.Method == http.MethodGet {
-		items := h.repo.Sandboxes()
+		items := withoutPrivate(c.Request, h.repo.Sandboxes(), func(v domain.SandboxProfile) string { return v.ProjectID })
 		if projectID := strings.TrimSpace(c.Query("projectId")); projectID != "" {
 			items = filterProjectCatalog(items, projectID, func(item domain.SandboxProfile) (string, bool) { return item.ProjectID, item.Shared })
 		}
@@ -1234,7 +1237,7 @@ func (h *catalogHandlers) workflows(c *gin.Context) {
 		projectID := strings.TrimSpace(c.Query("projectId"))
 		needle := strings.ToLower(strings.TrimSpace(c.Query("q")))
 		includeShared := c.Query("includeShared") == "true"
-		all := h.repo.Workflows()
+		all := withoutPrivate(c.Request, h.repo.Workflows(), func(v domain.WorkflowDefinition) string { return v.ProjectID })
 		lang := locale.Request(c.Request)
 		allowedProjects, restricted := h.visibleProjectIDSet(c.Request)
 		if !restricted && projectID == "" && needle == "" {

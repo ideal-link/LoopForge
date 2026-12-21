@@ -220,9 +220,10 @@ func (d deps) annotateUser(user *auth.User) *auth.User {
 	}
 	if d.repo != nil {
 		user.IsPlatformAdmin = d.repo.IsPlatformAdmin(user.LoginName)
-		return user
+	} else {
+		user.IsPlatformAdmin = repo.IsAllowlistedPlatformAdmin(user.LoginName)
 	}
-	user.IsPlatformAdmin = repo.IsAllowlistedPlatformAdmin(user.LoginName)
+	user.IsPlatformOwner = user.IsPlatformAdmin && user.ID > 0 && user.ID == platformOwnerID()
 	return user
 }
 

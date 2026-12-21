@@ -384,6 +384,9 @@ func catalogVisible(ownerProject string, shared bool, projectID string) bool {
 // requests only reach here when platform auth is disabled (local dev), which
 // matches every other project-scoped API. Viewers may read but not post.
 func (h *roomsHandlers) roomAccess(c *gin.Context, projectID string, write bool) bool {
+	if !allowPrivateProjects(c, projectID) {
+		return false
+	}
 	current, ok := h.requestUser(c.Request, true)
 	if !ok || current == nil {
 		if authRequired() {

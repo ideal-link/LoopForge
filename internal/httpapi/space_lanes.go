@@ -379,18 +379,18 @@ func (h *spacesHandlers) catalog(c *gin.Context) {
 		Sandboxes []sandboxItem `json:"sandboxes"`
 	}{[]wfItem{}, []agentItem{}, []sandboxItem{}}
 	for _, wf := range h.repo.Workflows() {
-		if wf.Status == "archived" || (!wf.Generic && !catalogVisible(wf.ProjectID, wf.Shared, room.ProjectID)) {
+		if hiddenProject(c.Request, wf.ProjectID) || wf.Status == "archived" || (!wf.Generic && !catalogVisible(wf.ProjectID, wf.Shared, room.ProjectID)) {
 			continue
 		}
 		out.Workflows = append(out.Workflows, wfItem{ID: wf.ID, Name: wf.Name, Description: wf.Description, Status: wf.Status, SOPLane: wf.SOPLane, Nodes: len(wf.Nodes), ProjectID: wf.ProjectID})
 	}
 	for _, a := range h.repo.Agents() {
-		if catalogVisible(a.ProjectID, a.Shared, room.ProjectID) {
+		if !hiddenProject(c.Request, a.ProjectID) && catalogVisible(a.ProjectID, a.Shared, room.ProjectID) {
 			out.Agents = append(out.Agents, agentItem{ID: a.ID, Name: a.Name, Description: a.Description})
 		}
 	}
 	for _, s := range h.repo.Sandboxes() {
-		if catalogVisible(s.ProjectID, s.Shared, room.ProjectID) {
+		if !hiddenProject(c.Request, s.ProjectID) && catalogVisible(s.ProjectID, s.Shared, room.ProjectID) {
 			out.Sandboxes = append(out.Sandboxes, sandboxItem{ID: s.ID, Name: fallbackName(s.Name, s.ID)})
 		}
 	}

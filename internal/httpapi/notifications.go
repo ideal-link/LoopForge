@@ -23,6 +23,9 @@ type notificationHandlers struct {
 }
 
 func (h *notificationHandlers) access(c *gin.Context, projectID string, write bool) bool {
+	if !allowPrivateProjects(c, projectID) {
+		return false
+	}
 	project, ok := h.repo.Project(projectID)
 	if !ok {
 		c.JSON(404, gin.H{"error": "项目不存在"})
