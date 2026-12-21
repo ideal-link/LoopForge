@@ -113,7 +113,7 @@ func sopRunnerAuthMode(ec domain.TelemetryContext, runner domain.Runner, provide
 
 func (a sopExecutorAccess) runnerLogin(kind string) bool {
 	if !a.usesRunner && a.execution.ExecutionRunnerID == "" && a.runner.ID == "platform-codex" {
-		return kind == "codex"
+		return a.runner.SupportsProvider(kind)
 	}
 	return a.usesRunner && domain.SupportsRunnerLogin(kind) && sopRunnerAuthMode(a.execution, a.runner, kind) == domain.RuntimeAuthLocal
 }

@@ -368,7 +368,7 @@ function platformRunnerCardHTML(runner,isDefault,canSetDefault){
       <span class="runner-machine-icon" aria-hidden="true">${huiIcon('server')}</span>
       <div class="runner-card-title">
         <div class="runner-card-name"><b title="${name}">${name}</b><span class="runner-tag">${lfT('平台自带','Built-in')}</span>${isDefault?`<span class="runner-tag default">${lfT('此项目默认','Project default')}</span>`:''}</div>
-        ${runner.codexAccount?'<span class="runner-tag">'+lfT('Codex 已登录','Codex signed in')+'</span>':''}
+        ${(runner.codexAccount?.runtimes||[]).map(rt=>'<span class="runner-tag">'+escapeHTML(rt.provider==='agy'?'AGY · Antigravity':'Codex')+lfT(' 已登录',' signed in')+'</span>').join('')}
       ${runnerLoadHTML(runner)}
       </div>
     </div>
@@ -376,7 +376,7 @@ function platformRunnerCardHTML(runner,isDefault,canSetDefault){
       ${runnerStatusLabel(runner.status)}
       <span class="runner-platform-sep" aria-hidden="true"></span>
       ${limit}
-      ${runner.canShareCodex ? `<label><input type="checkbox" data-platform-codex ${runner.codexShared?'checked':''}> ${lfT('向本项目共享 Codex 登录','Share Codex login with this project')}</label>` : ''}
+      ${runner.canShareCodex ? `<label><input type="checkbox" data-platform-codex ${runner.codexShared?'checked':''}> ${lfT('向本项目共享 Codex 和 AGY 登录','Share Codex and AGY with this project')}</label>` : ''}
       ${runnerPrivilegedSandboxHTML(runner,runner.canEditLimit,true)}
       ${canSetDefault?`<button type="button" class="button small ${isDefault?'ghost':'hui-btn-soft'}" data-runner-platform-default>${isDefault?'清除项目默认':'设为项目默认'}</button>`:''}
     </div>
@@ -498,7 +498,7 @@ function renderRunnersView(){
       const enabled=toggle.checked;
       toggle.disabled=true;
       try{
-        if(enabled&&!await afConfirm({title:lfT('共享 Codex 登录','Share Codex login'),message:lfT('项目可写成员在平台机器上使用 Codex 将消耗你的账号额度。','Project writers will use your Codex quota on the platform machine.'),confirmText:lfT('共享','Share')})) return;
+        if(enabled&&!await afConfirm({title:lfT('共享 Codex 和 AGY 登录','Share Codex and AGY'),message:lfT('项目可写成员在平台机器上使用 Codex 或 AGY 将消耗你的账号额度。','Project writers will use your Codex or AGY quota on the platform machine.'),confirmText:lfT('共享','Share')})) return;
         await api('/api/runners/platform/codex-sharing',{method:'PUT',body:JSON.stringify({projectId,enabled})});
         toast(lfT('平台登录授权已更新','Platform login access updated'),'ok');
       }catch(err){toast(err.message,'err')}finally{await refreshRunners(true)}

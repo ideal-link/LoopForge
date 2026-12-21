@@ -77,7 +77,7 @@ func (h *assistantHandlers) runSOPHelper(ctx context.Context, execution domain.T
 			}
 		}
 	}
-	if execution.ExecutionRunnerID == "" && !execution.IsEvolutionReplay() && executor == "codex" && engine.PlatformCodexAccount(h.repo, user.ID, execution.ProjectID).ID != "" {
+	if execution.ExecutionRunnerID == "" && !execution.IsEvolutionReplay() && engine.PlatformCodexAccount(h.repo, user.ID, execution.ProjectID).SupportsProvider(executor) {
 		root, err := os.MkdirTemp("", "platform-sop-helper-")
 		if err != nil {
 			return "", err

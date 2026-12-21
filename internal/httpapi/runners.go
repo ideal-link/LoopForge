@@ -337,7 +337,9 @@ func (h *runnersHandlers) runnerDefault(c *gin.Context) {
 	}
 	if !platform.CloudPool {
 		if account := engine.PlatformCodexAccount(h.repo, user.ID, projectID); account.ID != "" {
-			account.LoginModels["codex"] = runnerLoginModelsWithEfforts("codex", account.LoginModels["codex"])
+			for provider, models := range account.LoginModels {
+				account.LoginModels[provider] = runnerLoginModelsWithEfforts(provider, models)
+			}
 			platform.CodexAccount = &account
 		}
 	}

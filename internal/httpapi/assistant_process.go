@@ -43,7 +43,7 @@ func (h *assistantHandlers) helperExecutionContext(ctx context.Context, owner in
 
 func helperCLIExecution(ctx context.Context, root string, actorID int64, engine string) (func(context.Context, string, runtime.CommandSpec, runtime.RunCredentials, runtime.EventSink) (string, error), bool) {
 	bound, ok := ctx.Value(assistantHelperExecutionKey{}).(assistantHelperExecution)
-	if ok && bound.target.RunnerID == "" && (engine != "codex" || !bound.h.assistantUsesRunnerLogin(actorID, &bound.target, engine, bound.projectID)) {
+	if ok && bound.target.RunnerID == "" && !bound.h.assistantUsesRunnerLogin(actorID, &bound.target, engine, bound.projectID) {
 		return nil, false
 	}
 	if !ok {
@@ -191,7 +191,7 @@ func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root strin
 			req.SessionKey = key
 			req.Transient = s.transient
 			req.SourceRoot = root
-			if s.ExecutionRunnerID == "" && req.Operation == "start" && req.Command != nil && req.Command.RunnerLogin && (req.Command.Provider != "codex" || !h.repo.CanUsePlatformCodex(s.UserID, s.ProjectID) || !runtime.PlatformCodexReady()) {
+			if s.ExecutionRunnerID == "" && req.Operation == "start" && req.Command != nil && req.Command.RunnerLogin && (!h.repo.CanUsePlatformCodex(s.UserID, s.ProjectID) || !runtime.PlatformLoginReady(req.Command.Provider)) {
 				return preDispatchError(errAssistantRunnerAccessRevoked)
 			}
 			if s.ExecutionRunnerID == "" {

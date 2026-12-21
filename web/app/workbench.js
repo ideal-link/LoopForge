@@ -1871,12 +1871,69 @@ function renderPlatformNav(){
 const PLATFORM_TABS=[
   {id:'accounts',zh:'成员账号',en:'Accounts'},
   {id:'admins',zh:'平台管理员',en:'Admins'},
+  {id:'usage',zh:'平台用量',en:'Usage'},
   {id:'sharedKey',zh:'共享 CodeBuddy Key',en:'Shared CodeBuddy Key'},
   {id:'gitHostTrust',zh:'Git 主机信任',en:'Git Host Trust'},
   {id:'publicUrl',zh:'外部访问地址',en:'Public Address'},
 ];
+function visiblePlatformTabs(){
+  return PLATFORM_TABS.filter(t=>t.id!=='usage'||state.currentUser?.isPlatformOwner);
+}
+function platformUsageHTML(){
+  return `<div class="platform-admin-main-card">
+    <div class="platform-admin-head">
+      <div class="platform-admin-head-meta"><h2>${lfT('平台账号用量','Platform account usage')}</h2>
+        <p>${lfT('共享账号的整体额度，包含平台外使用。每分钟自动更新，时间按浏览器时区显示。','Shared account totals include use outside LoopForge. Updated every minute in your local time zone.')}</p>
+      </div>
+      <button type="button" class="button small ghost" data-quota-refresh>${lfT('刷新','Refresh')}</button>
+    </div>
+    <div style="padding:18px;display:grid;gap:16px" data-quota-body aria-live="polite"></div>
+  </div>`;
+}
+function platformQuotaCard(name,rows){
+  const percent=n=>Number(n.toFixed(2))+'%';
+  const windows={'weekly':lfT('每周','Weekly'),'5h':lfT('5 小时','5 hours')};
+  return `<section style="display:grid;gap:12px"><h3 style="margin:0">${name}</h3>
+    ${rows?.length?rows.map(row=>{
+      const left=row.remaining;
+      const reset=row.reset?new Date(row.reset*1000).toLocaleString():lfT('未提供','Not reported');
+      const label=[row.group===name?'':row.group,windows[row.window]||row.window].filter(Boolean).join(' · ');
+      return `<div style="display:grid;gap:6px;padding:14px;border:1px solid var(--line,#dfe3eb);border-radius:12px">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${escapeHTML(label||name)}</b>
+          <span>${lfT('已用','Used')} ${percent(100-left)} · <strong>${lfT('剩余','Remaining')} ${percent(left)}</strong></span>
+        </div>
+        <progress max="100" value="${left}" aria-label="${lfT('剩余额度','Remaining quota')}" style="width:100%;height:10px;accent-color:${left<15?'#d97706':'#0d9488'}"></progress>
+        <small>${lfT('重置时间','Resets')} · ${escapeHTML(reset)}</small>
+      </div>`;
+    }).join(''):lfT('暂时无法读取额度，请检查平台登录或稍后刷新。','Quota unavailable. Check the platform login or retry later.')}</section>`;
+}
+let quotaRefreshTimer;
+function bindPlatformUsage(host,tab){
+  clearInterval(quotaRefreshTimer);
+  if(tab!=='usage'||!state.currentUser?.isPlatformOwner)return;
+  const body=host.querySelector('[data-quota-body]'),button=host.querySelector('[data-quota-refresh]');
+  if(!body||!button)return;
+  async function refresh(){
+    if(!body.isConnected){clearInterval(timer);return}
+    if(document.hidden||!body.getClientRects().length||button.disabled)return;
+    button.disabled=true;
+    if(!body.textContent)body.textContent=lfT('正在读取额度…','Loading quota…');
+    try{
+      const data=await api('/api/platform/usage',{silent:true});
+      body.innerHTML=`<small>${lfT('更新于','Updated')} ${escapeHTML(new Date(data.checked).toLocaleString())}</small>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:22px;align-items:start">
+          ${platformQuotaCard('Codex',data.codex)}${platformQuotaCard('AGY · Antigravity',data.agy)}
+        </div>`;
+    }catch{body.textContent=lfT('用量读取失败，请稍后刷新。','Could not load quota. Retry later.')}
+    finally{button.disabled=false}
+  }
+  button.onclick=refresh;
+  const timer=setInterval(refresh,60000);
+  quotaRefreshTimer=timer;
+  refresh();
+}
 function platformTabsHTML(active){
-  return `<div class="pa-tabs-wrap platform-tabs-wrap"><div class="pa-tabs platform-tabs" id="platformTabs" role="tablist" aria-label="平台管理分区">${PLATFORM_TABS.map(t=>{
+  return `<div class="pa-tabs-wrap platform-tabs-wrap"><div class="pa-tabs platform-tabs" id="platformTabs" role="tablist" aria-label="平台管理分区">${visiblePlatformTabs().map(t=>{
     const on=t.id===active;
     const extra=t.id==='sharedKey'?'<span class="platform-tab-state" data-platform-tab-state hidden></span>':'<span class="pa-tab-n" data-platform-tab-count hidden></span>';
     return `<button type="button" role="tab" class="pa-tab${on?' on':''}" id="platformTab-${t.id}" data-platform-tab="${t.id}" aria-controls="platformPanel-${t.id}" aria-selected="${on}" tabindex="${on?0:-1}">${lfT(t.zh,t.en)}${extra}</button>`;
@@ -1886,17 +1943,18 @@ function platformTabPanel(id,active,body){
   return `<section class="platform-tab-panel" id="platformPanel-${id}" role="tabpanel" aria-labelledby="platformTab-${id}" data-platform-panel="${id}"${id===active?'':' hidden'}>${body}</section>`;
 }
 function setPlatformTab(host,tab){
-  if(!PLATFORM_TABS.some(t=>t.id===tab))tab=PLATFORM_TABS[0].id;
+  if(!visiblePlatformTabs().some(t=>t.id===tab))tab=PLATFORM_TABS[0].id;
   state.platformTab=tab;
   host.querySelectorAll('[data-platform-tab]').forEach(b=>{const on=b.dataset.platformTab===tab;b.classList.toggle('on',on);b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1});
   host.querySelectorAll('[data-platform-panel]').forEach(p=>{p.hidden=p.dataset.platformPanel!==tab});
+  bindPlatformUsage(host,tab);
 }
 function bindPlatformTabs(host){
   const bar=host.querySelector('#platformTabs');if(!bar)return;
   bar.querySelectorAll('[data-platform-tab]').forEach(b=>b.onclick=()=>setPlatformTab(host,b.dataset.platformTab));
   bar.onkeydown=e=>{
     if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
-    const ids=PLATFORM_TABS.map(t=>t.id),i=ids.indexOf(state.platformTab),next=ids[(i+(e.key==='ArrowRight'?1:ids.length-1))%ids.length];
+    const ids=visiblePlatformTabs().map(t=>t.id),i=ids.indexOf(state.platformTab),next=ids[(i+(e.key==='ArrowRight'?1:ids.length-1))%ids.length];
     setPlatformTab(host,next);bar.querySelector(`[data-platform-tab="${next}"]`)?.focus();
   };
 }
@@ -1907,7 +1965,7 @@ function setPlatformTabCount(host,tab,n){
 function renderPlatformAdminPanel(){
   const host=$('#platformAdminPanel');if(!host)return;
   if(!isPlatformAdmin()){host.innerHTML='';return}
-  const tab=PLATFORM_TABS.some(t=>t.id===state.platformTab)?state.platformTab:PLATFORM_TABS[0].id;
+  const tab=visiblePlatformTabs().some(t=>t.id===state.platformTab)?state.platformTab:PLATFORM_TABS[0].id;
   state.platformTab=tab;
   host.innerHTML=`
     ${platformTabsHTML(tab)}
@@ -2041,11 +2099,13 @@ function renderPlatformAdminPanel(){
       </div>
     </div>
     `)}
+    ${state.currentUser?.isPlatformOwner?platformTabPanel('usage',tab,platformUsageHTML()):''}
     ${platformTabPanel('sharedKey',tab,platformSharedKeyHTML())}
     ${platformTabPanel('gitHostTrust',tab,platformSSHHostTrustHTML()+platformHTTPSHostTrustHTML()+platformHTTPHostTrustHTML())}
     ${platformTabPanel('publicUrl',tab,platformPublicURLHTML())}
   `;
   bindPlatformTabs(host);
+  bindPlatformUsage(host,tab);
   loadPlatformAccounts(host);
   loadPlatformSharedKey(host);
   loadPlatformSSHHosts(host);

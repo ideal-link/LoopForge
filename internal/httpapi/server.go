@@ -308,6 +308,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.DELETE("/api/platform/git-https-hosts/:host", api.httpsHostTrust.remove)
 	g.GET("/api/git-https-hosts", api.httpsHostTrust.choices)
 	g.GET("/api/platform/storage", api.platformSetting.storageStatus)
+	g.GET("/api/platform/usage", api.platformSetting.platformUsage)
 	g.GET("/api/platform/public-url", api.platformSetting.publicURL)
 	g.PUT("/api/platform/public-url", api.platformSetting.publicURL)
 	g.DELETE("/api/platform/public-url", api.platformSetting.publicURL)

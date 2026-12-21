@@ -834,10 +834,10 @@ export function useChat() {
       (machine) => machine.id === personalMachineId && (machine.ownerUserId === user?.id || machine.sharedCodexLogin),
     );
     const useLogin = usesRunnerLogin(personalMachine, executor);
-    const agyAccountKey = useLogin && executor === "agy"
+    const agyAccountKey = useLogin && executor === "agy" && personalMachineId
       ? `agy-account:${user.id}:${personalMachine.id}` : "";
     const codeBuddy = executor === "codebuddy";
-    const runnerCatalog = useLogin && executor !== "agy";
+    const runnerCatalog = useLogin && !agyAccountKey;
     const catalogKey = agyAccountKey || (runnerCatalog ? `builtin:${executor}` : executor);
     const providerCatalog = catalogs[catalogKey];
     const listed = runnerCatalog
@@ -900,7 +900,7 @@ export function useChat() {
   } = composerModel;
   let modelCredentialSource = "";
   if (sponsored) modelCredentialSource = "平台共享模型";
-  else if (usesRunnerLogin(runner, executor)) modelCredentialSource = runnerId ? "执行机器本机登录" : "平台机器 Codex 登录";
+  else if (usesRunnerLogin(runner, executor)) modelCredentialSource = runnerId ? "执行机器本机登录" : executor === "agy" ? "平台机器 AGY 登录" : "平台机器 Codex 登录";
   else if (executor && personalEngineConfigured(user, executor)) {
     modelCredentialSource = codeBuddy ? "个人 API Key" : "个人凭据";
   }

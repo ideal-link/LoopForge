@@ -102,8 +102,12 @@ func (h *assistantHandlers) assistantUsesRunnerLogin(userID int64, target *domai
 }
 
 func (h *assistantHandlers) assistantLoginRunner(userID int64, target *domain.AssistantExecutionTarget, engine string, projects ...string) domain.Runner {
-	if target != nil && target.Pool == domain.ExecutionModeCloud && target.RunnerID == "" && engine == "codex" && len(projects) == 1 {
-		return platformEngine.PlatformCodexAccount(h.repo, userID, projects[0])
+	if target != nil && target.Pool == domain.ExecutionModeCloud && target.RunnerID == "" && len(projects) == 1 {
+		account := platformEngine.PlatformCodexAccount(h.repo, userID, projects[0])
+		if account.SupportsProvider(engine) {
+			return account
+		}
+		return domain.Runner{}
 	}
 	if target == nil || target.Pool != domain.ExecutionModeRunner {
 		return domain.Runner{}

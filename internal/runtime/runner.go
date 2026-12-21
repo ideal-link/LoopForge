@@ -98,6 +98,18 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	if err != nil {
 		return "", err
 	}
+	if options.RunnerLogin && command.Provider == AgentCLIAntigravity {
+		if !PlatformLoginReady(command.Provider) {
+			return "", fmt.Errorf("平台 AGY 登录不可用")
+		}
+		env, cleanup, err := PrepareRunnerAgentCLILogin(sb, command)
+		if err != nil {
+			return "", err
+		}
+		defer cleanup()
+		command.CredentialBindings = slices.DeleteFunc(command.CredentialBindings, func(b CredentialBinding) bool { return b == BindAgentCLI })
+		command = WithCommandEnvironment(command, env)
+	}
 	if options.RunnerLogin && command.Provider == "codex" {
 		if !PlatformCodexReady() {
 			return "", fmt.Errorf("平台 Codex 登录不可用")

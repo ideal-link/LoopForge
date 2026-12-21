@@ -17,6 +17,7 @@ import (
 // administrator correct it without a redeploy, which the environment variable
 // AGENTFLOW_PUBLIC_URL cannot.
 type platformSettingsHandlers struct {
+	usage quotaCache
 	*deps
 	// envPublicURL reads the deployment's own configuration, shown next to
 	// the stored value so an administrator can tell which one is in use.

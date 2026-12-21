@@ -138,7 +138,12 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 	var data []byte
 	var keepAntigravity func([]byte) error
 	if login.binding == BindAgentCLI {
-		data, keepAntigravity, err = readAntigravityRunnerLogin()
+		if os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME") != "" {
+			data, err = platformAgySession()
+			keepAntigravity = func([]byte) error { return nil }
+		} else {
+			data, keepAntigravity, err = readAntigravityRunnerLogin()
+		}
 	} else {
 		data, err = readRunnerLoginFile(configDir, login.file)
 	}

@@ -23,12 +23,13 @@ func (h *assistantHandlers) addSOPDesignerRunnerModels(ctx context.Context, user
 	}
 	for i := range catalog.Engines {
 		option := &catalog.Engines[i]
-		if preferred == "" && option.ID == "codex" {
-			if account := engine.PlatformCodexAccount(h.repo, user.ID, projectID); account.ID != "" && len(account.LoginModels["codex"]) > 0 {
-				catalog.Models = slices.DeleteFunc(catalog.Models, func(m assistantModel) bool { return m.Engine == "codex" })
-				for _, m := range account.LoginModels["codex"] {
-					id := strings.TrimPrefix(m.ID, "codex:")
-					catalog.Models = append(catalog.Models, assistantModel{ID: "codex:" + id, Name: firstNonEmpty(m.Name, id), Engine: "codex", Family: assistantModelFamily(id, "codex"), Efforts: assistantModelEffortsInCatalog("codex:"+id, account.LoginModels["codex"], true)})
+		if preferred == "" && (option.ID == "codex" || option.ID == "agy") {
+			if account := engine.PlatformCodexAccount(h.repo, user.ID, projectID); account.ID != "" && len(account.LoginModels[option.ID]) > 0 {
+				account.LoginModels[option.ID] = runnerLoginModelsWithEfforts(option.ID, account.LoginModels[option.ID])
+				catalog.Models = slices.DeleteFunc(catalog.Models, func(m assistantModel) bool { return m.Engine == option.ID })
+				for _, m := range account.LoginModels[option.ID] {
+					id := strings.TrimPrefix(m.ID, option.ID+":")
+					catalog.Models = append(catalog.Models, assistantModel{ID: option.ID + ":" + id, Name: firstNonEmpty(m.Name, id), Engine: option.ID, Family: assistantModelFamily(id, option.ID), Efforts: assistantModelEffortsInCatalog(option.ID+":"+id, account.LoginModels[option.ID], true)})
 				}
 				option.ExecutionTarget = &domain.AssistantExecutionTarget{Pool: domain.ExecutionModeCloud}
 				option.ExecutionMachine = domain.PlatformRunnerName

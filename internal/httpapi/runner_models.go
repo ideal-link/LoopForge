@@ -106,6 +106,9 @@ func (h *runnersHandlers) saveRunnerLoginModels(c *gin.Context) {
 }
 
 func runnerLoginModelCatalog(ctx context.Context, controls *runnerControlHub, runner domain.Runner, provider string, saved []domain.CLIModel) (int, cliModelProbeResult) {
+	if runner.ID == "platform-codex" && provider == "agy" {
+		saved = runner.LoginModels[provider]
+	}
 	if models := runnerLoginModelsWithEfforts(provider, saved); len(models) > 0 {
 		return http.StatusOK, cliModelProbeResult{Models: models, Source: "saved"}
 	}

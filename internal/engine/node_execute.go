@@ -1233,7 +1233,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if bindErr != nil {
 				return "", bindErr
 			}
-			if ex.Kind == "codex" && localCodexForRun(e.repo, current.ExecutionContext).ID != "" {
+			if (ex.Kind == "codex" || ex.Kind == "agy") && localCodexForRun(e.repo, current.ExecutionContext).SupportsProvider(ex.Kind) {
 				options.RunnerLogin = true
 				options.CodexContextWindow = 0
 			}

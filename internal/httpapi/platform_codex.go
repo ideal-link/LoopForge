@@ -23,6 +23,9 @@ func (h *runnersHandlers) platformCodexSharing(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "请选择项目和授权状态"})
 		return
 	}
+	if !allowPrivateProjects(c, input.Project) {
+		return
+	}
 	if user.ID != repo.PlatformCodexOwner() {
 		c.JSON(403, gin.H{"error": "只有账号所有者可以管理共享"})
 		return
