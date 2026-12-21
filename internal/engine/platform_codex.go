@@ -6,7 +6,6 @@ import (
 	"agentflow/internal/runtime"
 	"encoding/json"
 	"os"
-	"path/filepath"
 )
 
 // This descriptor carries the local model catalog only. Never persist its
@@ -20,10 +19,7 @@ func PlatformCodexAccount(s *repo.Store, user int64, project string) domain.Runn
 		if !runtime.PlatformLoginReady(provider) {
 			continue
 		}
-		path := os.Getenv("LOOPFORGE_PLATFORM_CODEX_MODELS")
-		if provider == "agy" {
-			path = filepath.Join(os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME"), "models.json")
-		}
+		path := runtime.PlatformModelsPath(provider)
 		var models []domain.CLIModel
 		if raw, err := os.ReadFile(path); err == nil {
 			_ = json.Unmarshal(raw, &models)

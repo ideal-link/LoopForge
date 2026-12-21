@@ -978,7 +978,7 @@
                   <select name="executorId" class="select" id="agentExecutorSelect" aria-label="CLI" aria-describedby="agentExecutorStatus"></select>
                   <small class="muted" id="agentExecutorStatus" hidden></small>
                 </label>
-                <div class="as-field"><span>模型</span>
+                <div class="as-field"><span style="display:flex;align-items:center;justify-content:space-between">模型<button type="button" id="agentModelRefresh" class="link" hidden>刷新模型</button></span>
                   <div class="clarify-model-field" id="agentModelPicker" data-clarify-model>
                     <input type="hidden" name="modelChoice">
                     <button type="button" class="ai-model-toggle" data-model-toggle aria-haspopup="listbox" aria-expanded="false">
@@ -986,6 +986,7 @@
                     </button>
                     <div class="ai-model-menu" hidden role="listbox"></div>
                   </div>
+                  <small id="agentModelStatus" aria-live="polite" hidden></small>
                 </div>
                 <div class="as-field"><span>思考强度</span>
                   <div class="clarify-model-field" id="agentEffortPicker" data-clarify-model>

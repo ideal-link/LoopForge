@@ -1352,6 +1352,7 @@ function bind(){
   $('#agentForm').onsubmit=saveAgent;
   $('#agentForm').elements.executorId?.addEventListener('change',e=>applyAgentModelUI(e.target.value,'','',true));
   bindAgentPicker('#agentModelPicker',renderAgentModelPicker);
+  document.getElementById('agentModelRefresh').onclick=()=>refreshAgentModels(true);
   bindAgentPicker('#agentEffortPicker',renderAgentEffortPicker);
   $('#agentClone')&&($('#agentClone').onclick=()=>cloneAgent(state.selectedAgent));
   $('#agentForm').addEventListener('input',()=>renderAgentPreview(state.agentDraft));

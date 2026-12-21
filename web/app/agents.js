@@ -207,18 +207,21 @@ function executorModelCatalogs(){
 function executorConfigured(id){
   return !executorModelCatalogRequest&&executorModelCatalogs()[id]?.configured===true;
 }
-function loadExecutorModelCatalogs(){
+let executorCatalogLoadedAt=0,executorCatalogFailed=false;
+function loadExecutorModelCatalogs(refresh=''){
   const user=executorModelCatalogKey(),project=state.projectFilter||'',runner=executorModelCatalogRunner();
   if(executorModelCatalogRequest&&executorModelCatalogRequest.user===user)return executorModelCatalogRequest.pending;
-  if(executorModelCatalogUser!==user)window.AgentFlowExecutorModels=null;
+  if(executorModelCatalogUser!==user){window.AgentFlowExecutorModels=null;executorCatalogLoadedAt=0;executorCatalogFailed=false}
   executorModelCatalogUser=user;
   const request={user};
   const query=new URLSearchParams();
   if(project)query.set('projectId',project);
   if(runner)query.set('runnerId',runner);
+  if(typeof refresh==='string'&&refresh)query.set('refresh',refresh);
   request.pending=api(`/api/executor-models${query.size?`?${query}`:''}`,{silent:true}).catch(()=>null).then(data=>{
     if(executorModelCatalogRequest===request&&executorModelCatalogKey()===user){
-      window.AgentFlowExecutorModels=data;
+      executorCatalogFailed=!data;
+      if(data){window.AgentFlowExecutorModels=data;executorCatalogLoadedAt=Date.now()}
     }
   }).finally(()=>{
     if(executorModelCatalogRequest===request)executorModelCatalogRequest=null;
@@ -283,8 +286,33 @@ function renderAgentEffortPicker(modelChanged=false){
   });
   paintAgentPicker('#agentEffortPicker',items.find(x=>x.id===current)||{id:current,name:current,icon:false});
 }
+function paintAgentCatalogStatus(id){
+  const button=$('#agentModelRefresh'),status=$('#agentModelStatus');
+  if(!button||!status)return;
+  const cat=executorModelCatalogs()[id],platform=cat?.source==='platform';
+  button.hidden=!platform&&!executorCatalogFailed;
+  button.disabled=!!executorModelCatalogRequest;
+  button.textContent=button.disabled?'刷新中…':'刷新模型';
+  const stamp=cat?.updatedAt?new Date(cat.updatedAt*1000).toLocaleString():'';
+  status.textContent=executorCatalogFailed?'模型列表加载失败，请重试':cat?.stale?
+    (stamp?'刷新失败，沿用 '+stamp+' 的列表':'账号模型暂不可用，显示内置列表'):
+    platform&&stamp?'平台账号 · '+stamp+' 更新':'';
+  status.hidden=!status.textContent;
+}
+async function refreshAgentModels(force){
+  const f=$('#agentForm'),id=currentAgentExecutorId(),key=executorModelCatalogKey(),revision=agentModelRevision;
+  if(!f||executorModelCatalogRequest)return;
+  const pending=loadExecutorModelCatalogs(force?id:'');
+  paintAgentCatalogStatus(id);
+  await pending;
+  if(key!==executorModelCatalogKey()||revision!==agentModelRevision)return;
+  const current=currentAgentExecutorId();
+  paintExecutorSelect(f.elements.executorId,current);
+  applyAgentModelUI(current,agentEffectiveModel(f),f.elements.effort.value);
+}
 function applyAgentModelUI(executorId,model,effort,pickFirst=false){
   const picker=$('#agentModelPicker'),effortPicker=$('#agentEffortPicker');if(!picker||!effortPicker)return;
+  paintAgentCatalogStatus(executorId);
   const editable=executorConfigured(executorId);
   for(const control of [picker,effortPicker]){
     const toggle=control.querySelector('[data-model-toggle]');
@@ -313,6 +341,7 @@ function bindAgentPicker(pickerId,render){
     const menu=picker.querySelector('.ai-model-menu'),toggle=picker.querySelector('[data-model-toggle]');
     const open=menu.hidden;menu.hidden=!open;
     toggle.setAttribute('aria-expanded',open?'true':'false');
+    if(open&&pickerId==='#agentModelPicker'&&Date.now()-executorCatalogLoadedAt>=600000)void refreshAgentModels(false);
     if(open){render();placeAgentPickerMenu(toggle,menu);toggle.removeAttribute('title');toggle.removeAttribute('data-hui-title')}
   };
 }

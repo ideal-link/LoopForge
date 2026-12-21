@@ -407,3 +407,28 @@ func (e *Engine) resolveDeferredSOPExecutor(run domain.Run, node domain.Workflow
 	})
 	return run, err
 }
+
+// ExecutorLoginCatalog uses the same login precedence as SOP execution.
+// A random pool has no single machine whose models we can advertise.
+func (e *Engine) ExecutorLoginCatalog(s *repo.Store, userID int64, projectID, runnerID string) (domain.Runner, bool) {
+	if runnerID == "" {
+		runnerID = s.ResolveRunnerDefaults(userID, projectID).Runner.ID
+		if runnerID == "" && e != nil {
+			e.mu.Lock()
+			pool := e.cloudPool
+			e.mu.Unlock()
+			if pool.serves(projectID) {
+				return domain.Runner{}, false
+			}
+		}
+	}
+	a := newSOPExecutorAccess(s, domain.TelemetryContext{ResponsibleUserID: userID, ProjectID: projectID, ExecutionRunnerID: runnerID})
+	r := a.runner
+	r.Runtimes = nil
+	for _, rt := range a.runner.Runtimes {
+		if a.runnerLogin(rt.Provider) && a.runner.SupportsProvider(rt.Provider) {
+			r.Runtimes = append(r.Runtimes, rt)
+		}
+	}
+	return r, runnerID == "" && s.CanUsePlatformCodex(userID, projectID)
+}

@@ -20,6 +20,8 @@ import (
 )
 
 type catalogHandlers struct {
+	runnerControls *runnerControlHub
+	platformModels platformCatalogSync
 	*deps
 	notifications *notificationHandlers
 }

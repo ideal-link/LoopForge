@@ -31,6 +31,8 @@ type executorEffortOption struct {
 // (custom base URLs). Configured means a SOP run can use the CLI for the
 // caller; Personal means the caller saved their own key for it.
 type executorModelCatalog struct {
+	UpdatedAt   int64                  `json:"updatedAt,omitempty"`
+	Stale       bool                   `json:"stale,omitempty"`
 	Configured  bool                   `json:"configured"`
 	Personal    bool                   `json:"personal"`
 	Source      string                 `json:"source,omitempty"`
@@ -247,6 +249,16 @@ func (h *catalogHandlers) executorModels(c *gin.Context) {
 			hasCredential = engine.RunnerExecutorAccess(h.repo, user.ID, projectID, runner.ID)
 		}
 	}
+	runnerID := strings.TrimSpace(c.Query("runnerId"))
+	var login domain.Runner
+	var platform bool
+	if runnerID == "" || boundRunner != nil {
+		login, platform = h.engine.ExecutorLoginCatalog(h.repo, user.ID, projectID, runnerID)
+		if provider := c.Query("refresh"); platform && (provider == "codex" || provider == "agy") {
+			h.platformModels.refresh(c.Request.Context(), provider)
+			login, platform = h.engine.ExecutorLoginCatalog(h.repo, user.ID, projectID, runnerID)
+		}
+	}
 	for _, engine := range append([]string{assistantEngineCodeBuddy}, assistantCLIEngines()...) {
 		id := engine
 		if engine == assistantEngineClaude {
@@ -258,6 +270,38 @@ func (h *catalogHandlers) executorModels(c *gin.Context) {
 		catalog.RunnerDisabled = boundRunner != nil && !boundRunner.SupportsProvider(engine)
 		catalog.Personal = key != ""
 		catalogs[id] = catalog
+		if (engine == "agy" || engine == "codex") && login.SupportsProvider(engine) {
+			saved := login.LoginModels[engine]
+			if !platform && engine == "agy" && login.OwnerUserID == user.ID {
+				saved = assistantEngineCustomModels(user, engine)
+			}
+			models := runnerLoginModelsWithEfforts(engine, saved)
+			if !platform && len(models) == 0 && login.OwnerUserID == user.ID {
+				_, result := runnerLoginModelCatalog(c.Request.Context(), h.runnerControls, login, engine, saved)
+				models = result.Models
+			}
+			if platform {
+				catalog.Source = "platform"
+				catalog.UpdatedAt, catalog.Stale = h.platformModels.status(engine)
+			} else {
+				catalog.Source = "runner"
+			}
+			if len(models) > 0 {
+				catalog.Models = nil
+				catalog.Default = models[0].ID
+				for _, m := range models {
+					name := strings.TrimSpace(m.Name)
+					if name == "" {
+						name = m.ID
+					}
+					catalog.Models = append(catalog.Models, executorModelInfo{ID: m.ID, Name: name, Family: assistantModelFamily(m.ID, engine), Efforts: effortOptions(assistantModelEffortsInCatalog(engine+":"+m.ID, models, true))})
+				}
+			} else {
+				catalog.Stale = true
+			}
+			catalogs[id] = catalog
+			continue
+		}
 		models := assistantDiscoveredModelsFor(c.Request.Context(), user, engine).models
 		if len(models) == 0 {
 			if engine != assistantEngineCodeBuddy && !assistantUsesBuiltinModels(user, engine) {

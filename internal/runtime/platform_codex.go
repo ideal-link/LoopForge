@@ -26,3 +26,15 @@ func PlatformCodexReady() bool {
 	_, err = parseRunnerOAuth("codex", data)
 	return err == nil
 }
+
+func PlatformModelsPath(provider string) string {
+	switch provider {
+	case "codex":
+		return os.Getenv("LOOPFORGE_PLATFORM_CODEX_MODELS")
+	case "agy":
+		if home := os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME"); home != "" {
+			return filepath.Join(home, "models.json")
+		}
+	}
+	return ""
+}
