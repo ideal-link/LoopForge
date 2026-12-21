@@ -16,7 +16,7 @@ func PlatformCodexAccount(s *repo.Store, user int64, project string) domain.Runn
 	}
 	account := domain.Runner{ID: "platform-codex", Name: domain.PlatformRunnerName, LoginModels: map[string][]domain.CLIModel{}}
 	for _, provider := range []string{"codex", "agy"} {
-		if (provider == "agy" && user != repo.PlatformCodexOwner()) || !runtime.PlatformLoginReady(provider) {
+		if !runtime.PlatformLoginReady(provider) {
 			continue
 		}
 		path := runtime.PlatformModelsPath(provider)

@@ -28,13 +28,14 @@ are not a security boundary against deliberate evasion, privileged users,
 independent MCP services, or separately launched executables. A long-lived
 child that outlives its CLI loses the notification listener.
 
-## Owner CLI runtime
+## Platform CLI runtime
 
 Build the workspace command launcher with
 `gcc -O2 -static -s -DLOOPFORGE_AGY_SHELL guard.c -o agy-shell`.
 Install it alongside the mounted guard at `$LOOPFORGE_AGY_DOCKER_GUARD-shell`.
-Configure the owner through LOOPFORGE_PLATFORM_CODEX_OWNER. A Codex project
-grant never grants use of this personal AGY login.
+Configure the owner through LOOPFORGE_PLATFORM_CODEX_OWNER. Platform AGY follows
+the same project grants and personal project access rules as platform Codex.
+Use an account and plan that permit the intended access.
 
 Set LOOPFORGE_PLATFORM_AGY_HOME to /data/platform-agy and
 LOOPFORGE_AGY_RUNTIME_VOLUME to the named Docker volume mounted at /data.

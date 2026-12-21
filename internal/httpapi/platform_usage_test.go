@@ -69,8 +69,20 @@ func TestPlatformAgyAccess(t *testing.T) {
 		if err := f.s.SetPlatformCodexGrant(f.user.ID, "demo-agy", enabled); err != nil {
 			t.Fatal(err)
 		}
-		if h.assistantUsesRunnerLogin(91, cloud, "agy", "demo-agy") || engine.ExecutorCredentials(f.s, 91, "demo-agy")("agy") {
+		if h.assistantUsesRunnerLogin(91, cloud, "agy", "demo-agy") != enabled || engine.ExecutorCredentials(f.s, 91, "demo-agy")("agy") != enabled {
 			t.Fatal("project authorization", enabled)
 		}
+	}
+	if h.assistantUsesRunnerLogin(91, cloud, "agy", "") {
+		t.Fatal("project sharing granted personal access")
+	}
+	if err := f.s.SetUserPlatformRole(91, domain.PlatformRoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if !h.assistantUsesRunnerLogin(91, cloud, "agy", "") || !engine.ExecutorCredentials(f.s, 91, "")("agy") {
+		t.Fatal("administrator missing personal AGY access")
+	}
+	if h.assistantUsesRunnerLogin(91, cloud, "agy", "demo-agy") {
+		t.Fatal("administrator bypassed project revocation")
 	}
 }

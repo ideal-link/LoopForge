@@ -191,7 +191,7 @@ func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root strin
 			req.SessionKey = key
 			req.Transient = s.transient
 			req.SourceRoot = root
-			if s.ExecutionRunnerID == "" && req.Operation == "start" && req.Command != nil && req.Command.RunnerLogin && ((req.Command.Provider == runtime.AgentCLIAntigravity && s.UserID != repo.PlatformCodexOwner()) || !h.repo.CanUsePlatformCodex(s.UserID, s.ProjectID) || !runtime.PlatformLoginReady(req.Command.Provider)) {
+			if s.ExecutionRunnerID == "" && req.Operation == "start" && req.Command != nil && req.Command.RunnerLogin && (!h.repo.CanUsePlatformCodex(s.UserID, s.ProjectID) || !runtime.PlatformLoginReady(req.Command.Provider)) {
 				return preDispatchError(errAssistantRunnerAccessRevoked)
 			}
 			if s.ExecutionRunnerID == "" {
