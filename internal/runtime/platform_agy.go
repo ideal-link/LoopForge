@@ -50,7 +50,42 @@ func platformAgyLogin() ([]byte, error) {
 	if home == "" {
 		return nil, errors.New("platform AGY disabled")
 	}
-	return readRunnerLoginFile(filepath.Join(home, ".gemini", "antigravity-cli"), antigravityTokenFile)
+	dir, err := os.OpenRoot(filepath.Join(home, ".gemini", "antigravity-cli"))
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	// AGY 1.6 may keep the old login file intact and renew only the unified
+	// file. Re-read both after each CLI refresh. Never join different logins.
+	legacy, legacyErr := readRootLoginFile(dir, antigravityTokenFile)
+	unified, unifiedErr := readRootLoginFile(dir, antigravityUnifiedTokenFile)
+	if os.IsNotExist(unifiedErr) {
+		return legacy, legacyErr
+	}
+	if unifiedErr != nil {
+		return nil, unifiedErr
+	}
+	if os.IsNotExist(legacyErr) {
+		return unified, nil
+	}
+	if legacyErr != nil {
+		return nil, legacyErr
+	}
+	if !sameAntigravityLogin(legacy, unified) {
+		return nil, errors.New("platform AGY login files disagree")
+	}
+	expiry := func(data []byte) time.Time {
+		login, err := parseAntigravityLogin(data)
+		var expires time.Time
+		if err == nil && login.Token.Access != "" {
+			_ = json.Unmarshal(login.Token.Expiry, &expires)
+		}
+		return expires
+	}
+	if expiry(legacy).After(expiry(unified)) {
+		return legacy, nil
+	}
+	return unified, nil
 }
 
 func PlatformLoginReady(provider string) bool {

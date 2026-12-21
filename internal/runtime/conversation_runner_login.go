@@ -27,7 +27,7 @@ func runnerLoginSpec(provider string) (conversationLoginSpec, bool) {
 	case "claude-code":
 		return conversationLoginSpec{"Claude Code", ".claude", ".credentials.json", "CLAUDE_CONFIG_DIR", BindClaudeCode}, true
 	case AgentCLIAntigravity:
-		return conversationLoginSpec{"Antigravity", ".gemini/antigravity-cli", "antigravity-oauth-token", "", BindAgentCLI}, true
+		return conversationLoginSpec{"Antigravity", ".gemini/antigravity-cli", antigravityTokenFile, "", BindAgentCLI}, true
 	default:
 		return conversationLoginSpec{}, false
 	}
@@ -110,8 +110,15 @@ func prepareRunnerLogin(home AgentCLIHome, login conversationLoginSpec, enabled 
 	}
 	defer target.Close()
 	remove := func(dir *os.Root) error {
-		if err := dir.Remove(login.file); err != nil && !os.IsNotExist(err) {
-			return err
+		names := []string{login.file}
+		if login.binding == BindAgentCLI {
+			// Newer CLIs can migrate their isolated login during a turn.
+			names = append(names, antigravityUnifiedTokenFile, antigravityUnifiedTokenFile+"-session")
+		}
+		for _, name := range names {
+			if err := dir.Remove(name); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 		return nil
 	}

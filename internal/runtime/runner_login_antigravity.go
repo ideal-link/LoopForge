@@ -19,6 +19,7 @@ import (
 )
 
 const antigravityTokenFile = "antigravity-oauth-token"
+const antigravityUnifiedTokenFile = antigravityTokenFile + "-unified"
 
 var antigravityKeyringMu sync.Mutex
 
