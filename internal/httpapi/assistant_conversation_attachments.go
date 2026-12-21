@@ -34,20 +34,44 @@ func writeConversationAttachments(root string, req assistantRequest) error {
 		if err != nil {
 			return fmt.Errorf("无法物化所选附件 %s", id)
 		}
-		data, readErr := io.ReadAll(io.LimitReader(file, workbenchAttachmentLimit+1))
-		_ = file.Close()
-		if readErr != nil || len(data) > workbenchAttachmentLimit {
-			return fmt.Errorf("附件读取失败或超过限制：%s", id)
-		}
 		target := filepath.Join(root, conversationAttachmentPath(id, record.Name))
-		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, data, 0600); err != nil {
-			return err
+		err = copyConversationAttachment(target, file, record.Size)
+		file.Close()
+		if err != nil {
+			return fmt.Errorf("附件写入失败 %s: %w", id, err)
 		}
 	}
 	return nil
+}
+
+func copyConversationAttachment(target string, file *os.File, size int64) error {
+	// Legacy attachment records omitted the size. Use the opened file as the source of truth.
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || size < 0 || (size > 0 && info.Size() != size) {
+		return os.ErrInvalid
+	}
+	size = info.Size()
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return err
+	}
+	dst, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(dst, io.LimitReader(file, size+1))
+	if e := dst.Close(); err == nil {
+		err = e
+	}
+	if err == nil && n != size {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil {
+		os.Remove(target)
+	}
+	return err
 }
 
 func conversationAttachmentNote(root string, req assistantRequest, engine string) string {
@@ -98,7 +122,7 @@ func conversationHasImageAttachments(req assistantRequest) bool {
 func conversationTurnImagePaths(root string, req assistantRequest) []string {
 	var paths []string
 	for _, a := range assistantLatestUserAttachments(req.Messages) {
-		if req.attachmentIDs[a.ID] && assistantImageMIME(a.MimeType) {
+		if req.attachmentIDs[a.ID] && assistantImageMIME(a.MimeType) && a.Size <= workbenchAttachmentLimit {
 			paths = append(paths, filepath.Join(root, conversationAttachmentPath(a.ID, a.Name)))
 		}
 	}

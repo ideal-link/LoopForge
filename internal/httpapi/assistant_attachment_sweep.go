@@ -151,6 +151,7 @@ func (h *assistantHandlers) startAttachmentSweeper(ctx context.Context) {
 		ticker := time.NewTicker(attachmentSweepEvery)
 		defer ticker.Stop()
 		sweep := func() {
+			sweepUploadParts()
 			if n := h.sweepQueuedAttachments(); n > 0 {
 				log.Printf("attachment sweep: removed %d files of deleted conversations", n)
 			}

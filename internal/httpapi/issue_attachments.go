@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	issueAttachmentLimit      = 10 << 20
+	issueAttachmentLimit      = issueAttachmentTotalLimit
 	issueAttachmentTotalLimit = 30 << 20
 	issueAttachmentCountLimit = 12
 )

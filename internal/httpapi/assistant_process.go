@@ -312,7 +312,11 @@ func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root strin
 			}
 		}
 		if s.ExecutionRunnerID != "" {
-			files, err := conversationInputFiles(root)
+			var large []runtime.ConversationFile
+			files, err := collectConversationInputs(root, &large)
+			if len(large) > 0 && !prepared.AttachmentChunks {
+				return "", fmt.Errorf("请升级远程 Runner 以支持大附件分片同步")
+			}
 			if err != nil {
 				return "", err
 			}
@@ -330,6 +334,15 @@ func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root strin
 			}
 			if _, err = call(ctx, runtime.ConversationProcessRequest{Operation: "resetAssets"}); err != nil {
 				return "", err
+			}
+			for _, file := range large {
+				err = sendConversationChunks(root, file, func(part runtime.ConversationFile) error {
+					_, e := call(ctx, runtime.ConversationProcessRequest{Operation: "sync", Files: []runtime.ConversationFile{part}})
+					return e
+				})
+				if err != nil {
+					return "", err
+				}
 			}
 			for len(files) > 0 {
 				n, bytes := 0, 0
@@ -519,6 +532,35 @@ func reportRemovedConversationSkillLinks(ctx context.Context, user domain.User, 
 // Synchronize generated configuration and selected assets, excluding native
 // transcripts and the credentials written by the execution host.
 func conversationInputFiles(root string) ([]runtime.ConversationFile, error) {
+	return collectConversationInputs(root, nil)
+}
+
+func sendConversationChunks(root string, file runtime.ConversationFile, send func(runtime.ConversationFile) error) error {
+	src, err := os.OpenInRoot(root, filepath.FromSlash(file.Path))
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	stat, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	buf := make([]byte, uploadChunkBytes)
+	for file.Offset < stat.Size() {
+		part := buf[:min(int64(len(buf)), stat.Size()-file.Offset)]
+		if _, err := io.ReadFull(src, part); err != nil {
+			return err
+		}
+		file.Data = part
+		if err := send(file); err != nil {
+			return err
+		}
+		file.Offset += int64(len(part))
+	}
+	return nil
+}
+
+func collectConversationInputs(root string, large *[]runtime.ConversationFile) ([]runtime.ConversationFile, error) {
 	var out []runtime.ConversationFile
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -543,7 +585,11 @@ func conversationInputFiles(root string) ([]runtime.ConversationFile, error) {
 		if err != nil {
 			return err
 		}
-		if info.Size() > 10<<20 {
+		if info.Size() > 10<<20 && strings.HasPrefix(rel, "attachments/") && large != nil {
+			*large = append(*large, runtime.ConversationFile{Path: rel, Mode: uint32(info.Mode().Perm())})
+			return nil
+		}
+		if info.Size() > 10<<20 && !strings.HasPrefix(rel, "attachments/") {
 			return fmt.Errorf("会话资产超过 10MB：%s", rel)
 		}
 		data, err := os.ReadFile(path)

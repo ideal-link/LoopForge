@@ -15,7 +15,7 @@ type RunIssueAsset struct {
 	Name        string `gorm:"size:255"`
 	Kind        string `gorm:"size:16"`
 	MediaType   string `gorm:"size:128"`
-	Data        []byte `gorm:"type:mediumblob"`
+	Data        []byte `gorm:"type:longblob"`
 }
 
 type runIssueAssetRow struct {

@@ -1,6 +1,5 @@
 // 需求输入与详情共用的附件、图片、Markdown 与 HTML 原型辅助模块。
 const REQ_ATTACHMENT_MAX_FILES = 12;
-const REQ_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const REQ_ATTACHMENT_TOTAL_BYTES = 30 * 1024 * 1024;
 const REQ_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const REQ_TEXT_PREVIEW_EXTS = new Set([
@@ -95,10 +94,6 @@ function validateReqAttachmentAddition(existingList, incomingFiles) {
     if (count >= REQ_ATTACHMENT_MAX_FILES) {
       error = `每条需求最多添加 ${REQ_ATTACHMENT_MAX_FILES} 个附件`;
       break;
-    }
-    if (size > REQ_ATTACHMENT_MAX_BYTES) {
-      error = '单个附件最多 10 MB';
-      continue;
     }
     if (totalBytes + size > REQ_ATTACHMENT_TOTAL_BYTES) {
       error = '需求附件合计最多 30 MB';

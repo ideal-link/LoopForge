@@ -502,3 +502,30 @@ export function confirmationCaption(message, previous) {
     `Confirmed “${displayCopy(action)}”. Continuing.`,
   );
 }
+
+// Keep each request small enough to pass through the platform's HTTP proxy.
+export async function uploadChatFile(file, projectId, progress) {
+  const chunkSize = 8 * 1024 * 1024;
+  const split = file.size > chunkSize;
+  const endpoint = "/api/assistant/attachments" + (split ? "?chunk=1" : "");
+  let uploadId = "";
+  for (let offset = 0; ; offset += chunkSize) {
+    const end = Math.min(file.size, offset + chunkSize);
+    const body = new FormData();
+    body.append("projectId", projectId || "");
+    if (split) {
+      body.append("total", String(file.size));
+      body.append("offset", String(offset));
+      body.append("uploadId", uploadId);
+      body.append("file", file.slice(offset, end), file.name);
+      progress(Math.floor(100 * offset / file.size));
+    } else {
+      body.append("file", file);
+    }
+    const result = await api(endpoint, { method: "POST", body });
+    if (end === file.size && result?.id) return result;
+    if (!result?.uploadId || result.offset !== end || end === file.size)
+      throw Error(uiText("上传未完成，请重新选择文件", "Incomplete upload. Choose the file again."));
+    uploadId = result.uploadId;
+  }
+}

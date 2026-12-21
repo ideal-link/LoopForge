@@ -353,11 +353,11 @@ func TestIssueAttachmentLimitsNameTheLimitCrossed(t *testing.T) {
 		f.h.ServeHTTP(rec, authedRequest(t, req, f.user))
 		return rec
 	}
-	if rec := upload(issueAttachmentLimit + 1); rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "单个附件最多 10 MB") {
+	if rec := upload(issueAttachmentLimit + 1); rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "单个附件最多 30 MB") {
 		t.Fatalf("oversized file: %d %s", rec.Code, rec.Body.String())
 	}
 	nine := 9 << 20
-	if rec := upload(nine, nine, nine); rec.Code != http.StatusCreated {
+	if rec := upload(18<<20, nine); rec.Code != http.StatusCreated {
 		t.Fatalf("27 MB of attachments: %d %s", rec.Code, rec.Body.String())
 	}
 	rec := upload(nine)

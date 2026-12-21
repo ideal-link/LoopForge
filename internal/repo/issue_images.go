@@ -11,7 +11,7 @@ type IssueImage struct {
 	ID        string `gorm:"primaryKey;size:32" json:"id"`
 	Name      string `gorm:"size:255" json:"name"`
 	MediaType string `gorm:"size:32" json:"-"`
-	Data      []byte `gorm:"type:mediumblob" json:"-"`
+	Data      []byte `gorm:"type:longblob" json:"-"`
 }
 
 type issueImageRow struct {

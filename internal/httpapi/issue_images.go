@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	issueImageLimit      = 10 << 20
+	issueImageLimit      = issueImageTotalLimit
 	issueImageTotalLimit = 20 << 20
 	issueImageCountLimit = 8
 )

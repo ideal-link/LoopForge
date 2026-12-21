@@ -56,6 +56,7 @@ type ConversationProcessRequest struct {
 }
 
 type ConversationFile struct {
+	Offset  int64  `json:"offset,omitempty"`
 	Rewrite bool   `json:"rewrite,omitempty"`
 	Path    string `json:"path"`
 	Data    []byte `json:"data"`
@@ -81,6 +82,7 @@ func ConversationCommandFor(command CommandSpec, credentials RunCredentials) *Co
 }
 
 type ConversationProcessResult struct {
+	AttachmentChunks bool                    `json:"attachmentChunks,omitempty"`
 	Root             string                  `json:"root,omitempty"`
 	WorkingDir       string                  `json:"workingDir,omitempty"`
 	PromptInputFiles bool                    `json:"promptInputFiles,omitempty"`
@@ -252,7 +254,7 @@ func (p *ConversationProcessPool) Handle(ctx context.Context, root, workspace st
 		}
 	}
 	if req.Operation == "prepare" {
-		return ConversationProcessResult{Root: root, PromptInputFiles: true, RoleProfileFiles: true, RemovedSkillLinks: removedSkillLinks}, nil
+		return ConversationProcessResult{Root: root, AttachmentChunks: true, PromptInputFiles: true, RoleProfileFiles: true, RemovedSkillLinks: removedSkillLinks}, nil
 	}
 	if req.Operation == "resetAssets" {
 		for _, dir := range conversationAssetTrees {
@@ -284,6 +286,28 @@ func (p *ConversationProcessPool) Handle(ctx context.Context, root, workspace st
 			data := file.Data
 			if file.Rewrite && req.SourceRoot != "" {
 				data = []byte(strings.ReplaceAll(string(data), req.SourceRoot, root))
+			}
+			if file.Offset != 0 {
+				if file.Offset < 0 || !strings.HasPrefix(file.Path, "attachments/") || file.Rewrite {
+					return ConversationProcessResult{}, fmt.Errorf("invalid attachment offset")
+				}
+				dst, err := os.OpenFile(target, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					return ConversationProcessResult{}, err
+				}
+				info, err := dst.Stat()
+				if err != nil || !info.Mode().IsRegular() || info.Size() != file.Offset {
+					dst.Close()
+					return ConversationProcessResult{}, fmt.Errorf("attachment offset mismatch")
+				}
+				_, err = dst.Write(data)
+				if e := dst.Close(); err == nil {
+					err = e
+				}
+				if err != nil {
+					return ConversationProcessResult{}, err
+				}
+				continue
 			}
 			if err := os.WriteFile(target, data, os.FileMode(file.Mode)&0777); err != nil {
 				return ConversationProcessResult{}, err

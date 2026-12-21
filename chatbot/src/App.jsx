@@ -34,6 +34,7 @@ import {
   elapsedSeconds,
   formatElapsed,
   formatFileSize,
+  uploadChatFile,
   sessionPath,
   confirmationCaption,
   isProposalTimeout,
@@ -507,6 +508,7 @@ export default function App() {
     [mention, setMention] = useState(null),
     [repositorySelections, setRepositorySelections] = useState({}),
     [uploading, setUploading] = useState(false),
+    [uploadPercent, setUploadPercent] = useState(null),
     [runsRefresh, setRunsRefresh] = useState(0),
     [starterDraft, setStarterDraft] = useState(null),
     [completedSetupProject, setCompletedSetupProject] = useState(null),
@@ -1233,7 +1235,7 @@ export default function App() {
     const results = [];
     try {
       for (const file of completed) {
-        if (file.size > 10 * 1024 * 1024) throw Error(uiText("单个附件不能超过 10 MB", "Attachments must be 10 MB or smaller"));
+        setUploadPercent(null);
         // Show the picture as soon as it is pasted or dropped. A filename
         // chip alone leaves people unable to tell which screenshot is queued.
         const previewURL =
@@ -1271,13 +1273,7 @@ export default function App() {
             });
             continue;
           }
-          const body = new FormData();
-          body.append("file", file);
-          body.append("projectId", chat.projectId);
-          const uploaded = await api("/api/assistant/attachments", {
-            method: "POST",
-            body,
-          });
+          const uploaded = await uploadChatFile(file, chat.projectId, setUploadPercent);
           if (previewURL) {
             // A disposed view already revoked its pending URLs.
             if (!previews.pending.delete(previewURL)) return;
@@ -1304,6 +1300,7 @@ export default function App() {
       if (results.length && visibleDraft.current.key === origin)
         setAttachments((old) => [...old, ...results]);
       setUploading(false);
+      setUploadPercent(null);
     }
   }
   // addElementReference takes an element picked in the native preview: it
@@ -3109,7 +3106,7 @@ export default function App() {
                     />
                     <span className="toolbar-spacer" />
                     {uploading ? (
-                      <span className="upload-status">上传中…</span>
+                      <span className="upload-status">{uiText("上传中", "Uploading")}{uploadPercent == null ? "…" : ` ${uploadPercent}%`}</span>
                     ) : null}
                     {chat.busy ? (
                       <button

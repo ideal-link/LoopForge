@@ -27,7 +27,7 @@ type IssueAttachment struct {
 	Kind      string `gorm:"size:16" json:"kind"`
 	MediaType string `gorm:"size:128" json:"mediaType"`
 	Size      int64  `json:"size"`
-	Data      []byte `gorm:"type:mediumblob" json:"-"`
+	Data      []byte `gorm:"type:longblob" json:"-"`
 }
 
 type issueAttachmentRow struct {

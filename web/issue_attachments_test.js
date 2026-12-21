@@ -51,15 +51,14 @@ assert.equal(ctx.formatAttachmentSize(512), "512 B");
 assert.equal(ctx.formatAttachmentSize(2048), "2.0 KB");
 assert.equal(ctx.formatAttachmentSize(2 * 1024 * 1024), "2.0 MB");
 
-// 3. Validation enforces empty file, 10MB per-file, 30MB total, and 12-file count limits.
+// 3. Validation enforces empty file, 30MB total, and 12-file count limits.
 {
   const emptyRes = ctx.validateReqAttachmentAddition([], [new FakeFile([""], "empty.txt", { size: 0 })]);
   assert.equal(emptyRes.accepted.length, 0);
   assert.match(emptyRes.error, /空文件/);
 
   const hugeRes = ctx.validateReqAttachmentAddition([], [new FakeFile(["x"], "huge.zip", { size: 11 * 1024 * 1024 })]);
-  assert.equal(hugeRes.accepted.length, 0);
-  assert.match(hugeRes.error, /10 MB/);
+  assert.equal(hugeRes.accepted.length, 1);
 
   const existing = Array.from({ length: 12 }, (_, i) => ({ name: `f${i}.txt`, size: 100 }));
   const countRes = ctx.validateReqAttachmentAddition(existing, [new FakeFile(["ok"], "extra.txt")]);
