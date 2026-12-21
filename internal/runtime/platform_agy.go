@@ -4,14 +4,45 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
 
 var platformAgyMu sync.Mutex
+
+// The Docker launcher and agent binary are mounted read-only from RuntimeCLIDir.
+// Explicit paths avoid falling back to an unguarded CLI from a workspace image.
+func agyDockerGuard(provider string) string {
+	if provider != AgentCLIAntigravity {
+		return ""
+	}
+	return os.Getenv("LOOPFORGE_AGY_DOCKER_GUARD")
+}
+
+// Resolve just the platform's internal address before launching AGY. The
+// guarded process cannot query public DNS or connect to arbitrary hosts.
+func agyRelay(ctx context.Context, raw string) (string, string, error) {
+	host, port, err := net.SplitHostPort(strings.TrimPrefix(raw, "http://"))
+	if err != nil || host != "platform" {
+		return "", "", errors.New("invalid AGY internal relay")
+	}
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
+	if err != nil {
+		return "", "", err
+	}
+	for _, ip := range ips {
+		if ip.IsPrivate() {
+			address := net.JoinHostPort(ip.String(), port)
+			return "http://" + address, address, nil
+		}
+	}
+	return "", "", errors.New("AGY internal relay unavailable")
+}
 
 func platformAgyLogin() ([]byte, error) {
 	home := os.Getenv("LOOPFORGE_PLATFORM_AGY_HOME")

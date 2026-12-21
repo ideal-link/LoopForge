@@ -427,6 +427,10 @@ fi
 // Explicit executable paths, shell tasks and already prepared chat commands
 // retain their original argv.
 func (s *dockerSandbox) prepareSOPCLI(ctx context.Context, command CommandSpec) (CommandSpec, string, error) {
+	if guard := agyDockerGuard(command.Provider); guard != "" && len(command.Argv) > 0 {
+		command.Argv = append([]string{guard}, command.Argv[1:]...)
+		return command, "", nil
+	}
 	spec, ok := onDemandCLICatalog()[command.Provider]
 	if !ok || len(command.Argv) == 0 || command.Argv[0] != spec.Binary {
 		return command, "", nil

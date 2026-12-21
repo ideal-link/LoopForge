@@ -165,6 +165,9 @@ func ensureConversationCLI(ctx context.Context, sandbox Sandbox, provider, home 
 	}
 	s.execGate.RLock()
 	defer s.execGate.RUnlock()
+	if guard := agyDockerGuard(provider); guard != "" {
+		return guard, nil
+	}
 	return s.ensureDockerCLI(ctx, provider, home)
 }
 

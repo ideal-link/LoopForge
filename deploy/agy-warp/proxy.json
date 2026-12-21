@@ -1,0 +1,6 @@
+{
+  "log":{"level":"info","timestamp":true},
+  "inbounds":[{"type":"mixed","tag":"agy","listen":"172.19.0.1","listen_port":41080}],
+  "outbounds":[{"type":"socks","tag":"warp","server":"127.0.0.1","server_port":40000,"version":"5"}],
+  "route":{"final":"warp"}
+}

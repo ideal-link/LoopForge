@@ -721,6 +721,14 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 			return ConversationProcessResult{}, err
 		}
 		proc.closeRelay = closeRelay
+		if spec != nil && spec.Profile.Driver == domain.SandboxDriverDocker && agyDockerGuard(command.Provider) != "" {
+			var address string
+			url, address, err = agyRelay(procCtx, url)
+			if err != nil {
+				return ConversationProcessResult{}, err
+			}
+			command = WithCommandEnvironment(command, map[string]string{"LF_AGY_MCP_RELAY": address})
+		}
 		for i, arg := range command.Argv {
 			command.Argv[i] = strings.ReplaceAll(arg, req.Gateway, url)
 		}

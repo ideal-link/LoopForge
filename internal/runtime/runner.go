@@ -48,6 +48,30 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 		return "", err
 	}
 	driver := sandboxDriver(sb)
+	var agyMCP string
+	if agyDockerGuard(ex.Kind) != "" {
+		if driver != "docker" {
+			ex.Binary = explicitNativeCLIPath(ex.Kind)
+			if ex.Binary == "" {
+				return "", errors.New("AGY 网络保护程序不可用")
+			}
+		}
+		for _, server := range assets.MCPServers {
+			if !IsPlatformMCP(server.ID) || !strings.HasPrefix(server.URL, "http://platform:8080/") {
+				continue
+			}
+			base := "http://127.0.0.1:8080"
+			if driver == "docker" {
+				var relayErr error
+				base, agyMCP, relayErr = agyRelay(ctx, "http://platform:8080")
+				if relayErr != nil {
+					return "", relayErr
+				}
+			}
+			assets.MCPServers = rebasePlatformMCP(assets.MCPServers, base)
+			break
+		}
+	}
 	binary, cliLease, err := pinNativeExecutorCLI(ctx, driver, options.RunID, ex)
 	if err != nil {
 		return "", err
@@ -97,6 +121,9 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	command, err := provider.Prepare(providerInvocation{Executor: ex, Compiled: compiled, Prompt: prompt, PromptFile: promptRel, Driver: driver, Options: options, SOP: true})
 	if err != nil {
 		return "", err
+	}
+	if agyMCP != "" {
+		command = WithCommandEnvironment(command, map[string]string{"LF_AGY_MCP_RELAY": agyMCP})
 	}
 	if options.RunnerLogin && command.Provider == AgentCLIAntigravity {
 		if !PlatformLoginReady(command.Provider) {
