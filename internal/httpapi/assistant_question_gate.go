@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ const questionGatePolicy = `你是运维问题风险分类器，只分类，不�
 
 var questionDanger = regexp.MustCompile("(?i)" + `\b(drop\s+(database|schema|table)|truncate\s+table|delete\s+from|rm\s+-[a-z]*r[a-z]*f|mkfs|flushall|kubectl\s+delete|terraform\s+destroy|shutdown|reboot|chmod\s+777)\b|删库|清空.{0,10}(库|表|数据|日志)|关闭.{0,8}(防火墙|审计|鉴权)|提权|(重启|停止|删除|下线|重置|回滚|销毁).{0,12}(生产|线上|集群|主库|数据库|服务器)`)
 
-func (h *assistantHandlers) assessQuestion(ctx context.Context, input assistantApprovalInput) (string, string) {
+func (h *assistantHandlers) assessQuestion(ctx context.Context, input assistantApprovalInput, images ...questionImage) (string, string) {
 	if input.Truncated {
 		return "unknown", "问题过长，审批摘要只显示前 4000 字。请核实全文后再决定。"
 	}
@@ -37,7 +38,7 @@ func (h *assistantHandlers) assessQuestion(ctx context.Context, input assistantA
 	user := domain.User{ID: repo.PlatformCodexOwner()}
 	var review assistantApprovalReview
 	var err error
-	if h.review != nil {
+	if h.review != nil && len(images) == 0 {
 		review, err = h.review(ctx, input, user, "codex:default")
 	} else {
 		target := &domain.AssistantExecutionTarget{Pool: domain.ExecutionModeCloud}
@@ -46,7 +47,24 @@ func (h *assistantHandlers) assessQuestion(ctx context.Context, input assistantA
 		}
 		ctx = h.helperExecutionContext(ctx, user.ID, "", target)
 		payload, _ := json.Marshal(input)
-		raw, _, callErr := runAssistantCLI(ctx, assistantCLIRequest{Prompt: string(payload), SystemPrompt: questionGatePolicy, Model: "codex:default", Effort: "low", ReviewOnly: true}, user, nil)
+		request := assistantCLIRequest{Prompt: string(payload), SystemPrompt: questionGatePolicy, Model: "codex:default", Effort: "low", ReviewOnly: true}
+		if len(images) > 0 {
+			root, err := os.MkdirTemp("", "agentflow-question-")
+			if err != nil {
+				return "unknown", "无法准备图片审查，已转人工。"
+			}
+			defer os.RemoveAll(root)
+			request.SessionRoot = root
+			request.SystemPrompt = questionImagePolicy
+			request.ImagePaths, err = stageQuestionImages(root, images)
+			if err != nil {
+				return "unknown", "图片损坏或无法读取，需人工核实。"
+			}
+		}
+		raw, _, callErr := runAssistantCLI(ctx, request, user, nil)
+		if callErr == nil && len(images) > 0 {
+			return questionImageResult(raw, len(images))
+		}
 		if callErr != nil {
 			err = callErr
 		} else {
@@ -106,7 +124,23 @@ func (h *assistantHandlers) questionGate(ctx context.Context, req assistantReque
 	}
 	clean := redactSecretValues(redactAgentToolResult(full, user))
 	normalized := strings.Join(strings.Fields(strings.Join(texts, " ")), " ")
-	item := repo.QuestionReview{TextHash: fmt.Sprintf("%x", sha256.Sum256([]byte(normalized))), ProjectID: req.ProjectID, SessionID: req.SessionID, ID: newAssistantSessionID(), ActorID: user.ID, ActorName: user.LoginName, Digest: fmt.Sprintf("%x", sha256.Sum256(data)), Question: truncateRunes(clean, 4000)}
+	// Bound memory held for in-flight image batches, including CLI latency.
+	if len(files) > 0 {
+		select {
+		case questionImageSlots <- struct{}{}:
+			defer func() { <-questionImageSlots }()
+		case <-ctx.Done():
+			return errGateFailed
+		case <-time.After(10 * time.Second):
+			return errors.New("图片风险评估繁忙，提问未发送，请稍后重试。")
+		}
+	}
+	images, manual := questionImages(req, start, user.ID)
+	item := repo.QuestionReview{
+		ProjectID: req.ProjectID, SessionID: req.SessionID, ID: newAssistantSessionID(),
+		ActorID: user.ID, ActorName: user.LoginName, Question: truncateRunes(clean, 4000),
+		TextHash: questionTextHash(normalized, images), Digest: fmt.Sprintf("%x", sha256.Sum256(data)),
+	}
 	state, err := h.repo.AdmitQuestion(item, false)
 	if err != nil {
 		return errGateFailed
@@ -114,12 +148,16 @@ func (h *assistantHandlers) questionGate(ctx context.Context, req assistantReque
 	if state == "assess" {
 		in := assistantApprovalInput{Tool: "project_question", ProjectID: req.ProjectID, ActorID: user.ID, Truncated: clean != item.Question, Arguments: map[string]any{"question": item.Question}}
 		for _, m := range req.Messages[max(0, start-4):start] {
-			in.Messages = append(in.Messages, assistantApprovalMessage{Role: m.Role, Content: redactSecretValues(redactAgentToolResult(truncateRunes(m.Content, 800), user))})
+			content := redactSecretValues(redactAgentToolResult(truncateRunes(m.Content, 800), user))
+			if len(m.Attachments) > 0 {
+				content += "\n[该历史消息含附件，本次未提供。如操作依赖其中内容，请转人工。]"
+			}
+			in.Messages = append(in.Messages, assistantApprovalMessage{Role: m.Role, Content: content})
 		}
-		if len(files) > 0 {
-			item.Risk, item.Reason = "unknown", "附件或引用可能包含其他操作要求，请先核实。"
+		if manual != "" {
+			item.Risk, item.Reason = "unknown", manual
 		} else {
-			item.Risk, item.Reason = h.assessQuestion(ctx, in)
+			item.Risk, item.Reason = h.assessQuestion(ctx, in, images...)
 		}
 		state, err = h.repo.AdmitQuestion(item, true)
 		if err != nil {
