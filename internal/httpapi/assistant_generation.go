@@ -169,6 +169,9 @@ func (h *assistantHandlers) startGeneration(c *gin.Context) {
 			}
 		}
 	}
+	if !h.checkQuestion(c, req, stored, len(old.Messages)) {
+		return
+	}
 	// Every message shows when it was sent. The server clock stamps the new
 	// question, so a skewed or missing browser clock cannot misdate it.
 	sentAt := time.Now().UTC()
@@ -660,6 +663,10 @@ func (h *assistantHandlers) steerGeneration(c *gin.Context) {
 		return
 	}
 	message := probe.Messages[0]
+	probe.Messages = append(append([]assistantMessage{}, session.Messages...), message)
+	if !h.checkQuestion(c, probe, stored, len(session.Messages)) {
+		return
+	}
 	steer := domain.AssistantSteer{
 		Content:           message.Content,
 		Attachments:       message.Attachments,

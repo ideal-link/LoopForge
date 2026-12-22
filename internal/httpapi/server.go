@@ -380,6 +380,9 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.POST("/api/bot-drafts/:id/confirm", asst.botDraft)
 	g.POST("/api/bot-drafts/:id/cancel", asst.botDraft)
 	g.POST("/api/assistant/chat", asst.chat)
+	for _, method := range []string{"GET", "POST", "PUT"} {
+		g.Handle(method, "/api/assistant/question-gate", asst.questionGateAPI)
+	}
 	g.POST("/api/assistant/generations", asst.startGeneration)
 	g.GET("/api/assistant/sessions/:id/generation", asst.generation)
 	g.GET("/api/assistant/sessions/:id/generations/:generationId/diagnostics", asst.generationDiagnostics)

@@ -979,7 +979,55 @@ function bindApprovalMoreMenus(host){
   });
   document.addEventListener('scroll',e=>{if(!(e.target instanceof Element&&e.target.closest('.ap-more-menu')))closeApprovalMoreMenus()},true);
 }
+async function refreshQuestionInbox(){
+  const uid=state.currentUser?.id;
+  if(!uid||state.currentUser.isGuest)return [];
+  const prior=state.questionInbox?.user===uid?state.questionInbox.rows:[];
+  const ticket=state.questionTicket=(state.questionTicket||0)+1;
+  try{
+    const {reviews}=await api('/api/assistant/question-gate',{silent:true});
+    if(state.currentUser?.id!==uid)return [];
+    if(ticket!==state.questionTicket)return state.questionInbox?.user===uid?state.questionInbox.rows:[];
+    state.questionInbox={user:uid,rows:reviews};
+    updateApprovalBadge();
+    if(reviews.some(row=>!prior.some(p=>p.id===row.id))&&state.currentView!=='approvals')
+      toast('收到运维提问审批，请到「待我确认」查看。','warn');
+    return reviews;
+  }catch{return state.currentUser?.id===uid?prior:[]}
+}
+function questionApprovalCard(row){
+  const name=state.data.projects?.find(p=>p.id===row.projectId)?.name||row.projectId;
+  const level=({unknown:'需核实',high:'高危',critical:'极高危'})[row.risk]||'需核实';
+  return `<article class="ap-card" data-ap-note-key="question-${escapeHTML(row.id)}" data-question="${escapeHTML(row.id)}">
+    <div class="ap-card-head"><div class="ap-main">
+    <div class="ap-head"><b data-i18n-data>运维提问 · ${escapeHTML(name)}</b><span class="approval-overdue">${level}</span></div>
+    <div class="ap-meta" data-i18n-data>${escapeHTML(row.actorName)} · ${new Date(row.createdAt).toLocaleString()} · ${escapeHTML(row.sessionId)}</div>
+    </div></div>
+    <div class="ap-body"><div class="qgate-text" data-i18n-data>${escapeHTML(row.question)}</div>
+    <p class="qgate-text" data-i18n-data>${escapeHTML(row.reason||'请核实操作范围及影响。')}</p>
+    <textarea data-human-context class="input" rows="2" maxlength="500" aria-label="审批意见" placeholder="审批意见（可选，提问人可见）"></textarea>
+    <div class="qgate-actions"><span class="ap-meta">通过后允许原提问人在 30 分钟内重发一次。</span>
+    <button type="button" class="button ghost small" data-q-decision="rejected">驳回</button>
+    <button type="button" class="button primary small" data-q-decision="approved">通过</button></div></div></article>`;
+}
+function bindQuestionApprovals(host,rows){
+  for(const card of host.querySelectorAll('[data-question]')){
+    const row=rows.find(r=>r.id===card.dataset.question);
+    if(!row)continue;
+    const buttons=card.querySelectorAll('[data-q-decision]');
+    for(const button of buttons)button.onclick=async()=>{
+      const decision=button.dataset.qDecision,note=card.querySelector('textarea').value.trim();
+      buttons.forEach(b=>b.disabled=true);
+      try{
+        await api('/api/assistant/question-gate?projectId='+encodeURIComponent(row.projectId),{method:'POST',body:JSON.stringify({id:row.id,decision,note})});
+        toast(decision==='approved'?'已通过，等待提问人重发':'已驳回原问题','ok');
+        await renderApprovals(true);
+      }catch(e){toast(e.message,'err');buttons.forEach(b=>b.disabled=false)}
+    };
+  }
+}
 async function renderApprovals(background=false){
+  const questionRequest=refreshQuestionInbox();
   if(!background){try{const ticket=issueSnapshotTicket(),[runs,tasks,issues]=await Promise.all([api('/api/runs'),api('/api/tasks'),api('/api/issues')]);applyIssueSnapshot(ticket,{runs,tasks,issues})}catch(e){toast(e.message,'err')}}
   const items=(await Promise.all(approvalItems().map(async summary=>{
     const cached=cachedRun(summary.id);
@@ -997,12 +1045,13 @@ async function renderApprovals(background=false){
     }catch(e){}
     return summary;
   }))).filter(r=>(r.status==='waiting'||r.status==='running')&&gateInboxMatch(r,Number(state.currentUser?.id)));
-  $('#approvalLiveState').classList.toggle('active',items.length>0);
+  const questions=await questionRequest;
+  $('#approvalLiveState').classList.toggle('active',items.length+questions.length>0);
   const updated=$('#approvalLiveState [data-updated]');if(updated)updated.textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}`;
   updateApprovalBadge();
   paintApprovalReminderButton();
   const overdue=items.filter(run=>approvalOverdue(run)).length;
-  $('#approvalStats').innerHTML=`<span class="issue-stat"><b>${items.length}</b> 条待确认</span>${overdue?`<span class="issue-stat approval-overdue" data-i18n-data>${lfT(`${overdue} 条等待超过 1 小时`,`${overdue} waiting at least an hour`)}</span>`:''}`;
+  $('#approvalStats').innerHTML=`<span class="issue-stat"><b>${items.length+questions.length}</b> 条待确认</span>${overdue?`<span class="issue-stat approval-overdue" data-i18n-data>${lfT(`${overdue} 条等待超过 1 小时`,`${overdue} waiting at least an hour`)}</span>`:''}`;
   state.approvalItems=items;pruneApprovalSelection(items);
   const batch=$('#approvalBatch');
   if(batch){batch.innerHTML=approvalBatchBarHTML(items);batch.hidden=!batch.innerHTML;bindApprovalBatch()}
@@ -1015,7 +1064,7 @@ async function renderApprovals(background=false){
       start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection
     });
   });
-  host.innerHTML=items.map(approvalCardHTML).join('')||`<div class="approval-empty"><div class="empty-box"><span class="ap-empty-icon">${huiIcon('check')}</span><b>没有需要你拍板的需求</b><p>流程停在人工确认节点时会出现在这里。</p></div></div>`;
+  host.innerHTML=questions.map(questionApprovalCard).join('')+items.map(approvalCardHTML).join('')||`<div class="approval-empty"><div class="empty-box"><span class="ap-empty-icon">${huiIcon('check')}</span><b>没有需要你拍板的需求</b><p>流程停在人工确认节点时会出现在这里。</p></div></div>`;
   host.querySelectorAll('[data-ap-note-key]').forEach(card=>{
     const draft=drafts.get(card.dataset.apNoteKey);
     const field=card.querySelector('[data-human-context]');
@@ -1029,6 +1078,7 @@ async function renderApprovals(background=false){
   host.querySelectorAll('[data-open-issue]').forEach(b=>b.onclick=()=>openIssueDetail(b.dataset.openIssue,'sop'));
   host.querySelectorAll('[data-open-logs]').forEach(b=>b.onclick=()=>openRunFromId(b.dataset.openLogs,{forceRuns:true}));
   host.querySelectorAll('[data-cancel-run]').forEach(b=>b.onclick=()=>{closeApprovalMoreMenus();cancelRunFlow(b.dataset.cancelRun)});
+  bindQuestionApprovals(host,questions);
   bindApprovalMoreMenus(host);
   host.querySelectorAll('[data-ap-select]').forEach(box=>{box.onchange=()=>{const key=approvalKey(box.dataset.apSelect,box.dataset.apNode);if(box.checked)approvalSelection().add(key);else approvalSelection().delete(key);refreshApprovalBatchUI()}});
   bindWaitingActions(host);

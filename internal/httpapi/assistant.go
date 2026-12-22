@@ -274,6 +274,9 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	if sink == nil && !h.checkQuestion(c, req, stored, len(old.Messages)) {
+		return
+	}
 	streaming := sink != nil || strings.Contains(strings.ToLower(c.GetHeader("Accept")), "text/event-stream")
 	approvalMode := assistantRequestApprovalMode(req)
 	req.ApprovalMode = approvalMode

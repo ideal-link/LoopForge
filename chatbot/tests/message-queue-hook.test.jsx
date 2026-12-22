@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const state = vi.hoisted(() => ({ transcript: [], sessionSettings: {}, generation: null, generationGate: null, preferences: {} }));
 const { apiMock, writeMock } = vi.hoisted(() => {
   const apiMock = vi.fn(async (path) => {
+    if (path.startsWith("/api/assistant/question-gate?")) return path.includes("sessionId=s1") ? state.gate : null;
     if (path === "/api/auth/current")
       return { user: { id: 1, loginName: "tester", codeBuddyApiKeyConfigured: true } };
     if (path === "/api/projects") return [{ id: "p1", name: "项目一", ownerId: 1, members: [1] }];
@@ -97,11 +98,27 @@ describe("sending while a reply runs", () => {
     state.sessionSettings = {};
     state.generation = { id: "g-running", status: "running", events: [{ sequence: 1, data: { kind: "tool", tool: "runs_get" } }] };
     state.generationGate = null;
+    state.gate = null;
     state.preferences = {};
     globalThis.EventSource = FakeEventSource;
   });
   afterEach(() => {
     delete globalThis.EventSource;
+  });
+
+  test("a pending question blocks the current session only, including the queue", async () => {
+    state.gate = { enabled: true, status: "pending" };
+    const { result, unmount } = await openRunning();
+    await waitFor(() => expect(result.current.questionPaused).toBe(true));
+    await act(async () => {
+      expect(await result.current.send({ text: "继续" })).toBe(false);
+    });
+    expect(result.current.queue).toHaveLength(0);
+    expect(generationPosts()).toHaveLength(0);
+    act(() => result.current.open("s2"));
+    await waitFor(() => expect(result.current.session?.id).toBe("s2"));
+    expect(result.current.questionPaused).toBe(false);
+    unmount();
   });
 
   test("queues instead of rejecting, then sends after the reply is stored", async () => {

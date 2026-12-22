@@ -506,6 +506,37 @@ export function useChat() {
     };
   }, [readSession, ready, session?.id, session?.title, session?.titleEdited, session?.titleGenerated, titlePrompt]);
   const openedId = session?.id;
+  const [gateResult, setGateResult] = useState(null);
+  const [gateAttempt, setGateAttempt] = useState(null);
+  const gateProject = session?.projectId;
+  const questionGate = openedId && openedId === activeId && gateResult?.sessionId === openedId
+    ? gateResult : null;
+  const questionPaused = questionGate?.status === "pending";
+  useEffect(() => {
+    if (!ready || !gateProject || !openedId || openedId !== activeId || !user?.id) {
+      setGateResult(null);
+      return;
+    }
+    let cancelled = false, timer;
+    const query = new URLSearchParams({projectId: gateProject, sessionId: openedId});
+    async function check() {
+      if (cancelled) return;
+      try {
+        const result = await api(`/api/assistant/question-gate?${query}`);
+        if (cancelled) return;
+        setGateResult(result?.enabled ? { ...result, sessionId: openedId } : null);
+        if (result?.status && gateAttempt?.id === openedId)
+          setError((old) => old === gateAttempt.message ? "" : old);
+        if (!result?.enabled) return;
+      } catch {
+        if (cancelled) return;
+      }
+      timer = setTimeout(check, 12000);
+    }
+    void check();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [ready, gateProject, openedId, activeId, user?.id, gateAttempt]);
+
   useEffect(() => {
     if (!ready || !activeId || openedId !== activeId) return;
     let cancelled = false,
@@ -1129,7 +1160,7 @@ export function useChat() {
   useEffect(() => {
     const id = activeId;
     const next = nextQueued(queues, id);
-    if (!next || dispatchingRef.current || submittingRef.current) return;
+    if (questionPaused || !next || dispatchingRef.current || submittingRef.current) return;
     if (steeringRef.current) return;
     if (generation?.status === "running" || sessionRef.current?.id !== id) return;
     if (replyStatePending()) return;
@@ -1159,7 +1190,7 @@ export function useChat() {
   async function sendNow(itemId) {
     const id = currentId.current;
     const item = id ? queues[id]?.items.find((m) => m.id === itemId) : null;
-    if (!item || replyStatePending() || steeringRef.current || dispatchingRef.current) return false;
+    if (questionPaused || !item || replyStatePending() || steeringRef.current || dispatchingRef.current) return false;
     if (generation?.status !== "running" || !generation.id) {
       if (submittingRef.current) return false;
       dispatchingRef.current = true;
@@ -1210,6 +1241,7 @@ export function useChat() {
         /^(当前没有进行中的回复|这一轮已经结束，请重新发送|生成已结束或不存在)$/.test(e.message);
       const held = e instanceof ComposerModelError || (!turnEnded && e.status >= 400 && e.status < 500);
       setQueues((old) => restoreQueued(old, id, item, held));
+      if (e.status === 423) setGateAttempt({id, message:e.message});
       if (!turnEnded && currentId.current === id) setError(e.message);
       return false;
     }
@@ -1226,7 +1258,7 @@ export function useChat() {
     messagesOverride = null,
     fromQueue = false,
   }) {
-    if (!text.trim() && !attachments.length) return false;
+    if (questionPaused || (!text.trim() && !attachments.length)) return false;
     if (sessionLoading() || replyStatePending()) {
       setError("会话仍在加载，请稍候再发送。");
       return false;
@@ -1407,7 +1439,13 @@ export function useChat() {
           if (mayHaveReachedServer && stored?.recentClientRequestIds?.includes(clientRequestId)) return true;
         } catch {}
       }
-      if (viewingTarget()) setError(e.message);
+      if (viewingTarget()) {
+        setError(e.message);
+        if (e.status === 423 && s) {
+          setGateAttempt({id:s.id, message:e.message});
+          setQueues((old) => holdQueue(old, s.id, true));
+        }
+      }
       return false;
     } finally {
       if (savingDraft.current === draft) savingDraft.current = null;
@@ -1851,6 +1889,8 @@ export function useChat() {
     generation,
     live,
     error,
+    questionGate,
+    questionPaused,
     ready,
     replyStatePending: replyStatePending(),
     submitting,

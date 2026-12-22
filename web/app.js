@@ -2593,6 +2593,14 @@ function renderAll(){renderUserBadge();renderPlatformNav();renderObsTabs();rende
 
 // Warn signed-in administrators when space on the host data mount runs low.
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const pollQuestions=()=>{
+    if(document.hidden||!state.currentUser?.id)return;
+    if(state.currentView==='approvals')void renderApprovals(true);
+    else void refreshQuestionInbox();
+  };
+  window.setTimeout(pollQuestions,3500);
+  window.setInterval(pollQuestions,20000);
+  document.addEventListener('visibilitychange',pollQuestions);
   let dismissDiskWarning;
   const checkDiskSpace=async()=>{
     if(document.hidden||!isPlatformAdmin())return;

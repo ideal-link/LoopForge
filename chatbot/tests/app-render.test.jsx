@@ -59,7 +59,8 @@ const chat = {
 };
 
 vi.mock("../src/useChat.js", () => ({ useChat: () => chat }));
-vi.mock("../src/useLocalConversations.js", () => ({
+vi.mock("../src/useLocalConversations.js", async (original) => ({
+  ...(await original()),
   useLocalConversations: (value) => value,
 }));
 vi.mock("../src/runs.js", async (original) => ({

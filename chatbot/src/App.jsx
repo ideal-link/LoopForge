@@ -1129,7 +1129,7 @@ export default function App() {
     closeMenu();
   }
   async function submit() {
-    if (!chat.ready || !hasComposerExecutor || uploading || composerLoading || draftReady.current !== draftKey ||
+    if (chat.questionPaused || !chat.ready || !hasComposerExecutor || uploading || composerLoading || draftReady.current !== draftKey ||
         (!chat.activeId && savingDraftApproval.current)) return;
     follow.current = true;
     const snapshot = draftSnapshot({ text, attachments, references });
@@ -2728,6 +2728,17 @@ export default function App() {
         )}
         <div className="composer-region">
           <div className="composer-column">
+            {["pending", "approved", "rejected", "expired"].includes(chat.questionGate?.status) && (
+              <div className="runtime-cli-notice" role="status">
+                <span>
+                  {{pending:"本会话已暂停，等待运维负责人审批。其他会话不受影响。",
+                    approved:"审批已通过，请在批准后 30 分钟内重发原问题。授权仅限一次。",
+                    rejected:"上次送审的问题已被驳回。可以改提其他问题，系统将重新检测。",
+                    expired:"上次审批已过期，再次发送将重新检测。"}[chat.questionGate.status]}
+                  {chat.questionGate.note && ` 负责人意见：${chat.questionGate.note}`}
+                </span>
+              </div>
+            )}
             {chat.error && !(chat.generation?.failure && chat.error === chat.generation.error) ? (
               <div className={cliInstalled ? "chat-error cli-install-success" : "chat-error"}>
                 <span role={cliInstalled ? "status" : "alert"}>{displayCLIInstallNotice(chat.error)}</span>
@@ -3132,6 +3143,7 @@ export default function App() {
                           !hasComposerExecutor ||
                           !!chat.missingServerCLI ||
                           chat.submitting ||
+                          chat.questionPaused ||
                           chat.machineSaving ||
                           composerLoading ||
                           (!text.trim() && !attachments.length) ||

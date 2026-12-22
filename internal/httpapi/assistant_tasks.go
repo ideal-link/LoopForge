@@ -321,6 +321,9 @@ func (h *assistantHandlers) executeAssistantTask(ctx context.Context, user domai
 		Messages:        pending.Messages,
 	}
 	g := domain.AssistantGeneration{StartedAt: now, ActorID: user.ID, ActorName: user.LoginName, ID: newAssistantSessionID(), SessionID: sessionID, UserID: user.ID, ProjectID: task.ProjectID, Status: "running", Events: []domain.AssistantGenerationEvent{}, MessageCount: len(req.Messages)}
+	if err := h.questionGate(ctx, req, user, len(req.Messages)-1); err != nil {
+		return fail(err.Error())
+	}
 	if err := h.repo.BeginAssistantGeneration(g, pending); err != nil {
 		if policy.Continue == sessionID {
 			_ = fail("固定会话正在使用中或已更新：" + err.Error())

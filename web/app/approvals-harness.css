@@ -255,3 +255,8 @@
 #approvalsView .ap-batch-tip { color: var(--hui-muted); font-size: 12px; }
 #approvalsView .ap-batch-actions { display: inline-flex; gap: 8px; margin-left: auto; }
 #approvalsView .ap-card.is-selected { border-color: color-mix(in srgb, var(--hui-accent) 45%, var(--hui-border)); background: var(--hui-accent-soft); }
+
+#approvalsView .qgate-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+#approvalsView [data-question] textarea { width: 100%; resize: vertical; }
+#approvalsView .qgate-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#approvalsView .qgate-actions .ap-meta { margin-right: auto; }

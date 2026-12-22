@@ -20,7 +20,7 @@ function openRunFromId(id,opts={}){
   showRunDetail(id);
 }
 function updateApprovalBadge(){
-  const n=approvalItems().length;
+  const n=approvalItems().length+(state.questionInbox&&state.questionInbox.user===state.currentUser?.id?state.questionInbox.rows.length:0);
   const badge=$('#approvalNavBadge');
   if(!badge)return;
   badge.hidden=!n;
@@ -2816,7 +2816,7 @@ function renderDashboard(){
   const listBox=(items,emptyText)=>items.length?items.map(row).join(''):`<div class="empty-box"${ready?'':' role="status"'}>${ready?emptyText:lfT('正在加载需求…','Loading requirements…')}</div>`;
   const statCards=[
     {label:'需要介入',value:count(needMe.length),foot:'待审批、待确认结论、失败或已中断',color:'#c63c4b',filter:'attention'},
-    {label:'待我确认',value:approvalItems().length,foot:'批准后才会继续跑',color:'#fbbf24',to:'approvals'},
+    {label:'待我确认',value:approvalItems().length+(state.questionInbox&&state.questionInbox.user===state.currentUser?.id?state.questionInbox.rows.length:0),foot:'批准后才会继续跑',color:'#fbbf24',to:'approvals'},
     {label:'正在推进',value:count(active.length),foot:'Agent 正在执行',color:'#5b8cff',filter:'active'},
     {label:'已经完成',value:count(closed.length),foot:'本项目已闭环',color:'#34d399',filter:'closed'},
   ];
