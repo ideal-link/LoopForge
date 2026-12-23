@@ -195,7 +195,7 @@ func (h *agentToolGateway) approveNativeTool(ctx context.Context, s *AgentToolSe
 	if !h.nativeToolTurnActive(ctx, s) {
 		return deny("会话正在停止或交接，请结束本阶段")
 	}
-	if action.Subagent && slices.Contains(subagentBlockedTools, strings.TrimSpace(action.Name)) {
+	if action.Subagent && slices.Contains(subagentBlockedTools, "mcp__"+agentToolSessionMCPName+"__"+stripAgentToolServerPrefix(action.Name)) {
 		return deny("这个工具只能由 Main Bot 调用，请将所需操作汇报给 Main Bot")
 	}
 	if h.nativeGatewayTool(ctx, s, action.Name, action.Input) {
@@ -206,7 +206,10 @@ func (h *agentToolGateway) approveNativeTool(ctx context.Context, s *AgentToolSe
 		return nativeToolApprovalResult{Allow: true}
 	}
 	if s.RuntimeMode != domain.AssistantModeWorkspace {
-		return deny("平台模式禁用原生命令和写入工具，请先打开工作区")
+		if !s.ExecMode.ReadOnly && !s.sopDesigner() && !action.Subagent && len(mainBotWorkspaceTools(s)) > 0 {
+			return deny(workspaceEntryHint(s))
+		}
+		return deny(sessionLanguage(s).Text("平台模式禁用原生命令和写入工具。", "Native commands and writes are disabled in platform mode."))
 	}
 	// Files and commands inside the sandbox run in every approval mode. Only
 	// commands that write to outside systems follow the approval mode.
@@ -426,6 +429,10 @@ func (h *agentToolGateway) nativeGatewayTool(ctx context.Context, s *AgentToolSe
 		ToolName   string `json:"ToolName"`
 		Namespace  string `json:"namespace"`
 		Server     string `json:"server"`
+	}
+	if strings.HasPrefix(name, "mcp_"+agentToolSessionMCPName+"_") {
+		_, ok := lookupAgentTool(h.buildCatalog(ctx, s), name)
+		return ok
 	}
 	if strings.HasPrefix(name, "MCP:") {
 		// Cursor's generic hook exposes MCP:<wire tool name>. Its native

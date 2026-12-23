@@ -185,14 +185,11 @@ func (h *agentToolGateway) toolList(ctx context.Context, session *AgentToolSessi
 	catalog := h.buildCatalog(ctx, session)
 	out := make([]map[string]any, 0, len(catalog))
 	for _, tool := range catalog {
-		tool = localizeSessionTool(session, tool)
-		if session.agy {
-			tool.InputSchema = agySchema(tool.InputSchema)
-		}
+		tool = advertisedTool(session, tool)
 		item := map[string]any{
 			"name":        tool.Name,
 			"description": tool.Description,
-			"inputSchema": json.RawMessage(defaultToolSchema(tool.InputSchema)),
+			"inputSchema": tool.InputSchema,
 		}
 		// Do not advertise outputSchema: callTool wraps tool results as plain text
 		// content without structuredContent, which would fail MCP client validation (-32600).
@@ -251,8 +248,10 @@ func (h *agentToolGateway) callTool(ctx context.Context, session *AgentToolSessi
 	if session.requestedMode() != "" {
 		return mcpToolTextResult(handoffNotice(locale.FromContext(ctx)), true), nil
 	}
-	if session.RuntimeMode == domain.AssistantModeWorkspace {
-		if _, ok := lookupAgentTool(h.buildCatalog(ctx, session), name); !ok {
+	var catalog []agentToolDescriptor
+	if session.RuntimeMode == domain.AssistantModeWorkspace || session.sopDesigner() {
+		catalog = h.buildCatalog(ctx, session)
+		if _, ok := lookupAgentTool(catalog, name); !ok {
 			return nil, fmt.Errorf("%w: %s", errAgentToolForbidden, name)
 		}
 	}
@@ -277,25 +276,11 @@ func (h *agentToolGateway) callTool(ctx context.Context, session *AgentToolSessi
 	if session.terminalToolsOnly() {
 		return nil, errAgentToolForbidden
 	}
-	if session.sopDesigner() {
-		// The designer catalog is the allowlist; nothing outside it runs.
-		if _, ok := lookupAgentTool(h.buildCatalog(ctx, session), name); !ok {
-			return nil, fmt.Errorf("%w: %s", errAgentToolForbidden, name)
+	if name == sessionSchemaName && session.Mode == AgentToolAssistant {
+		if catalog == nil {
+			catalog = h.buildCatalog(ctx, session)
 		}
-	}
-	if name == "workbench_tool_schema" && session.Mode == AgentToolAssistant {
-		var input struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(params.Arguments, &input); err != nil {
-			return nil, err
-		}
-		op, ok := assistantPublicOperations[strings.TrimPrefix(input.Name, "agentflow__")]
-		if !ok {
-			return nil, errAgentToolUnknown
-		}
-		body, _ := json.Marshal(map[string]any{"name": op.Name, "description": op.Description, "inputSchema": mcpserver.ToolInputSchema(op)})
-		return map[string]any{"content": []map[string]any{{"type": "text", "text": string(body)}}}, nil
+		return sessionToolSchema(session, catalog, params.Arguments)
 	}
 	if name == "workbench_publish_artifact" {
 		return h.publishArtifact(ctx, session, params.Arguments)
@@ -303,7 +288,9 @@ func (h *agentToolGateway) callTool(ctx context.Context, session *AgentToolSessi
 	if name == assistantMemoryTool {
 		return h.saveMemory(session, params.Arguments)
 	}
-	catalog := h.buildCatalog(ctx, session)
+	if catalog == nil {
+		catalog = h.buildCatalog(ctx, session)
+	}
 	tool, ok := lookupAgentTool(catalog, name)
 	if !ok {
 		kind, upstream, parsed := parseNamespacedAgentTool(name)

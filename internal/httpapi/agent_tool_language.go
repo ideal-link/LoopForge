@@ -8,7 +8,7 @@ import (
 )
 
 var englishSessionToolDescriptions = map[string]string{
-	"workbench_tool_schema":        "Read a platform tool's exact parameter schema before submitting a draft. Use the declared fields and body, path, or query containers.",
+	sessionSchemaName:              "Look up a current tool by its full name or a platform operation by its short name. Check the input schema before submitting a draft.",
 	"workbench_platform_mode":      "Return to platform mode on the same execution machine, keeping workspace files and conversation history.",
 	"workbench_workspace_open":     "Open the workspace for files, shell commands, builds, or repository operations. Pass sandboxProfileId to select a runtime environment or workspaceRunId to reuse a run on the same machine. The platform provides per-host Git credentials; never reveal them. With handoff=true, reply only “Okay.” and stop this phase so the session can resume in the workspace. Subagents cannot call this tool.",
 	"workbench_preview_service":    "Start, inspect, or stop a preview service in the current workspace. Use a foreground command, provide its port, and verify the result before sharing its URL.",

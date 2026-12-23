@@ -208,8 +208,9 @@ func fakeRunnerConnection(t *testing.T, hub *runnerControlHub, runnerID string, 
 	}()
 }
 
-// On a cloud runner the checkout only exists after a prepare request. Opening
-// a workspace in a fresh chat used to list a directory that did not exist yet.
+// A fresh conversation uses its pinned runner and starts with an empty
+// workspace. The runner must prepare it before the gateway lists the tree.
+// Only the agent decides which registered repositories to clone after handoff.
 func TestConversationWorkspaceOpenPreparesRunnerCheckout(t *testing.T) {
 	hostConversationWorkspace(t)
 	h, owner := workbenchFixture(t)
@@ -217,7 +218,8 @@ func TestConversationWorkspaceOpenPreparesRunnerCheckout(t *testing.T) {
 	if err := h.repo.PutRepository(domain.Repository{ID: "repo-web", ProjectID: "workbench", Name: "web", CloneURL: "https://git.example.com/team/web.git", DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.repo.PutAssistantSession(owner.ID, domain.AssistantSession{ID: "chat-runner", ProjectID: "workbench"}); err != nil {
+	target := domain.AssistantExecutionTarget{Pool: "runner", RunnerID: "cloud-runner"}
+	if err := h.repo.PutAssistantSession(owner.ID, domain.AssistantSession{ID: "chat-runner", ProjectID: "workbench", ExecutionTarget: &target}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.repo.PutRunner(domain.Runner{ID: "cloud-runner", RunnerVersion: domain.RunnerVersionConversationWorkspace, Status: domain.RunnerStatusOnline}); err != nil {
@@ -240,7 +242,7 @@ func TestConversationWorkspaceOpenPreparesRunnerCheckout(t *testing.T) {
 		operations = append(operations, request.Operation)
 		switch request.Operation {
 		case domain.RunnerWorkspaceOperationPrepare:
-			if request.RefreshCleanRepositories || request.PreparationInvocation == nil || len(request.PreparationInvocation.Repositories) != 1 {
+			if request.RefreshCleanRepositories || request.PreparationInvocation == nil || len(request.PreparationInvocation.Repositories) != 0 || len(request.Repositories) != 0 {
 				return domain.RunnerWorkspaceResponse{Status: 400, Error: "unexpected prepare request"}
 			}
 			prepared = true
@@ -250,16 +252,21 @@ func TestConversationWorkspaceOpenPreparesRunnerCheckout(t *testing.T) {
 			if !prepared {
 				return domain.RunnerWorkspaceResponse{Status: 404, Error: "stat /runner/workspaces/" + request.RunID + ": no such file or directory"}
 			}
-			return domain.RunnerWorkspaceResponse{Payload: json.RawMessage(`{"entries":[{"path":"web/README.md","name":"README.md","type":"file","size":6}],"truncated":false}`)}
+			return domain.RunnerWorkspaceResponse{Payload: json.RawMessage(`{"entries":[{"path":"runner-ready.txt","name":"runner-ready.txt","type":"file","size":6}],"truncated":false}`)}
 		}
 		return domain.RunnerWorkspaceResponse{Status: 409, Error: "not simulated"}
 	})
-	s := &AgentToolSession{Mode: AgentToolAssistant, ProjectID: "workbench", UserID: owner.ID, User: owner, ChatSessionID: "chat-runner", ChatOwnerID: owner.ID}
-	raw, err := gateway.callMainBotWorkspace(context.Background(), s, "workbench_workspace_open", map[string]any{})
+	s := &AgentToolSession{Mode: AgentToolAssistant, ProjectID: "workbench", UserID: owner.ID, User: owner, ChatSessionID: "chat-runner", ChatOwnerID: owner.ID, ExecutionRunnerID: target.RunnerID, ExpiresAt: time.Now().Add(time.Minute)}
+	text, bad := schemaRPC(t, gateway, s, "mcp_agentflow_session_workbench_tool_schema", "workbench_workspace_open")
+	if bad || !strings.Contains(text, "team/web.git") || !strings.Contains(text, "sandboxProfileId") {
+		t.Fatalf("missing runner workspace instructions: %s", text)
+	}
+	result, err := gateway.callTool(context.Background(), s, json.RawMessage(`{"name":"mcp_agentflow_session_workbench_workspace_open","arguments":{}}`))
 	if err != nil {
 		t.Fatalf("first open on a runner failed: %v", err)
 	}
-	if !strings.Contains(raw, "web/README.md") {
+	raw := result["content"].([]map[string]any)[0]["text"].(string)
+	if result["isError"] == true || !strings.Contains(raw, "runner-ready.txt") || s.requestedMode() != domain.AssistantModeWorkspace {
 		t.Fatalf("open must list the checkout: %s", raw)
 	}
 	mu.Lock()
