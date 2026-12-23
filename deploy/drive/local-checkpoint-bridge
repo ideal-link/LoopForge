@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""LoopForge local-only encrypted workspace store, one systemd socket request."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path("/var/lib/loopforge/checkpoints")
+KEYS = Path("/etc/loopforge-drive")
+AGE = "/usr/bin/age"
+
+
+def store(path):
+    # Publish without overwriting a previous checkpoint. The platform must
+    # read the plaintext back and verify its manifest before committing.
+    with tempfile.NamedTemporaryFile(dir=ROOT, prefix=".upload-") as staged:
+        subprocess.run([AGE, "-R", KEYS / "recipient"], stdout=staged, check=True)
+        os.fsync(staged.fileno())
+        os.link(staged.name, path)
+    directory = os.open(ROOT, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    os.write(1, b"OK\n")
+
+
+def main():
+    # Read exactly the header. age consumes the payload from the same fd.
+    line = bytearray()
+    while len(line) < 64:
+        byte = os.read(0, 1)
+        if not byte:
+            return 1
+        if byte == b"\n":
+            break
+        line.extend(byte)
+    match = re.fullmatch(rb"(GET|PUT) (ext1-[0-9a-f]{48})", line)
+    if not match:
+        return 1
+    path = ROOT / (match[2].decode("ascii") + ".age")
+    if match[1] == b"GET":
+        with open(path, "rb", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW)) as src:
+            subprocess.run([AGE, "-d", "-i", KEYS / "restore.agekey"], stdin=src, check=True)
+    else:
+        store(path)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print("Local checkpoint transfer failed:", type(exc).__name__, file=sys.stderr)
+        sys.exit(1)

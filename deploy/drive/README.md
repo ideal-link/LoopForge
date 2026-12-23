@@ -1,4 +1,22 @@
-# Encrypted Google Drive workspace checkpoints
+# Encrypted workspace checkpoints
+
+## Local disk mode
+
+Use this mode to keep workspace saves and restores independent of cloud availability. The platform socket and database manifest format stay the same. The local service only accepts Unix sockets and has no external network access. A separate artifact archive may still serve individual large files from Drive.
+
+Install the socket and service template as described below. Local mode needs Python 3, age and the local identity and recipient, with no rclone configuration required. Before switching an existing instance, copy every encrypted object referenced by the current database into the local directory, then verify each decrypted size and SHA-256. Check the manifest list again while saves are idle. Never switch to an empty store when external manifests exist.
+
+```sh
+install -d -m700 /var/lib/loopforge/checkpoints
+install -Dm755 local-checkpoint-bridge /usr/local/libexec/loopforge-checkpoint-local
+install -Dm644 local-only.conf /etc/systemd/system/loopforge-checkpoint@.service.d/local-only.conf
+systemctl daemon-reload
+systemctl enable --now loopforge-checkpoint.socket
+```
+
+Test both a new write and a restore to an empty directory through the socket. Each object is named `<archive_id>.age`. Back up the local directory with the matching database and keep the decryption key safe. Existing Drive copies are unchanged. Later writes remain local. Check disk space and account for unreferenced versions when planning retention. Copy and verify all current objects before switching backends in either direction.
+
+## Optional Google Drive mode
 
 The optional Linux bridge uses a private Unix socket and one systemd service per transfer. Only the host needs rclone, Python 3 and age. Do not put credentials, key material or the socket inside a checkout, a runner, an agent sandbox or a published directory.
 
