@@ -27,12 +27,15 @@ s=p.read_text()
 for key in ("image","LOOPFORGE_AGY_RUNTIME_IMAGE"):
     s,n=re.subn(r"(?m)^([ \t]*"+key+r":[ \t]+)"+re.escape(old)+r"$",lambda m:m[1]+new,s)
     if n!=1: raise SystemExit("Unexpected Compose setting: "+key)
+# Follow the platform for deployments that pin the same local sandbox image.
+s=re.sub(r"(?m)^([ \t]*AGENTFLOW_ISOLATED_IMAGE:[ \t]+)"+re.escape(old)+r"$",lambda m:m[1]+new,s)
 p.write_text(s)
 PY
 docker compose -f compose.yaml -f "$after" --profile platform config -q
 active=$("${compose[@]}" exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE" -NBr' <<'SQL'
 SELECT (SELECT COUNT(*) FROM assistant_generations WHERE status='running')+
-       (SELECT COUNT(*) FROM runs WHERE status='running');
+       (SELECT COUNT(*) FROM runs WHERE status='running')+
+       (SELECT COUNT(*) FROM runner_tasks WHERE status IN ('queued','running','leased'));
 SQL
 )
 if [[ $active != 0 || -n $(docker ps -q --filter name=^/lf-agy-) ]]; then
