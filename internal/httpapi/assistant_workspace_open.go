@@ -266,7 +266,7 @@ func (h *agentToolGateway) openConversationWorkspace(ctx context.Context, s *Age
 		fmt.Fprintf(&notice, lang.Text("已切回运行环境 %s 中本对话之前开过的工作区 %s。", "Resumed the previous workspace in environment %s, workspace %s. "), run.WorkflowSnapshot.SandboxProfileID, run.ID)
 	}
 	if run.IsWorkspace() && bound.Created && len(run.RepositoryContexts()) == 0 {
-		notice.WriteString(lang.Text("工作区已提供空白可写目录，可创建文件、运行命令和预览。有仓库相关任务时，用 git clone 拉取所需仓库。", "The workspace is writable. Create files, run commands, or start a preview here. Use git clone when the task needs an existing repository. "))
+		notice.WriteString(lang.Text("工作区已提供空白可写目录，可创建文件、运行命令和预览。需要源码时优先复用项目缓存，不支持时使用 git clone。", "The workspace is writable. Create files, run commands, or start a preview here. Prefer the project cache when available, otherwise use git clone. "))
 	}
 	if previous, ok := h.repo.RunState(bound.Previous); ok {
 		out["previousRunId"] = previous.ID

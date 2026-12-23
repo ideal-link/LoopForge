@@ -88,7 +88,18 @@ func command(ctx context.Context, workspace string, sshEnv map[string]string, ar
 	credential, endpoint, remote := httpCredentialForCommand(ctx, args)
 	authArgs := scopedHTTPAuthArgs(credential)
 	commandArgs := append([]string{"-c", "core.fsmonitor="}, authArgs...)
-	cmd := exec.CommandContext(ctx, "git", append(commandArgs, args...)...)
+	executable := "git"
+	commandArgs = append(commandArgs, args...)
+	if transport, ok := ctx.Value(projectTransport{}).(projectTransport); ok {
+		// A registered remote cannot redirect a control-plane request. Keep the
+		// AGY network guard in the process tree, including for Git's children.
+		commandArgs = append([]string{"-c", "http.followRedirects=false"}, commandArgs...)
+		if transport.guard != "" {
+			executable = transport.guard
+			commandArgs = append([]string{"-c", `exec git "$@"`, "project-git"}, commandArgs...)
+		}
+	}
+	cmd := exec.CommandContext(ctx, executable, commandArgs...)
 	cmd.Dir = dir
 	cmd.Env = WithEnvValue(Env(""), "PWD", dir)
 	if len(sshEnv) == 0 {

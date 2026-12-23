@@ -676,6 +676,9 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 					phasePrompt += "\n" + req.language.Text(assistantWorkspaceFallbackPrompt, "The workspace could not start. Use platform tools where possible and explain any remaining blocker.")
 				}
 				if !req.sopDesigner() {
+					if !resume && req.ProjectID != "" {
+						phasePrompt = h.projectProgress(req.ProjectID, u.ID, req.language) + phasePrompt
+					}
 					phasePrompt = h.repo.ProjectLibraryContext(req.ProjectID, u.ID, req.Messages[len(req.Messages)-1].Content) + phasePrompt
 				}
 				if len(toolSession.KnowledgeRefs) > 0 {

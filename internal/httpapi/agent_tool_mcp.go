@@ -426,6 +426,9 @@ func (h *agentToolGateway) dispatch(ctx context.Context, session *AgentToolSessi
 	if session.Mode == AgentToolAssistant && session.ExecMode.ReviewWrites {
 		ctx = withAssistantApprovalReviewer(ctx, session.approvalReviewer)
 	}
+	if tool.Kind == "project-checkout" && tool.Name == projectCheckoutTool {
+		return h.checkoutProject(ctx, session, args)
+	}
 	if tool.Kind == "project-library" && tool.Name == projectLibraryTool {
 		return h.addProjectEntry(ctx, session, args)
 	}

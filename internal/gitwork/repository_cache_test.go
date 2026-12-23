@@ -227,3 +227,45 @@ exec "$LOOPFORGE_TEST_REAL_GIT" "$@"
 		}
 	})
 }
+
+func TestProjectBranchCacheIsolation(t *testing.T) {
+	root, origin, a, b := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	cacheTestGit(t, origin, "init", "-q", "-b", "main")
+	first := cacheTestCommit(t, origin, "file")
+	remote := "file://" + origin
+	checkout := func(dst, branch string) error {
+		return CloneProjectBranch(context.Background(), root, "project", "repo", remote, branch, dst, "/bin/sh")
+	}
+	if err := checkout(a, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a, "file"), []byte("edit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	latest := cacheTestCommit(t, origin, "new")
+	if err := checkout(b, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if cacheTestGit(t, a, "rev-parse", "HEAD") != first || cacheTestGit(t, b, "rev-parse", "HEAD") != latest || cacheTestGit(t, b, "status", "--porcelain") != "" || cacheTestGit(t, b, "remote", "get-url", "origin") != remote || cacheTestGit(t, b, "rev-list", "--count", "HEAD") != "1" {
+		t.Fatal("cross-workspace change or stale checkout")
+	}
+	if err := checkout(a, "main"); err == nil {
+		t.Fatal("overwrote existing workspace")
+	}
+	if err := checkout(t.TempDir(), "../bad"); err == nil {
+		t.Fatal("invalid branch accepted")
+	}
+	if err := os.Rename(origin, origin+".hidden"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Rename(origin+".hidden", origin)
+	if err := checkout(t.TempDir(), "main"); err == nil {
+		t.Fatal("unauthorized cache fallback")
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if cacheTestGit(t, b, "show", "HEAD:file") != "file" || cacheTestGit(t, a, "status", "--porcelain") == "" {
+		t.Fatal("workspaces depend on cache")
+	}
+}

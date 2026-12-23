@@ -4,19 +4,54 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
 
 type agyBridge struct {
-	ctx      context.Context
-	sandbox  Sandbox
-	token    string
-	forward  ConversationToolForward
-	readOnly bool
+	ctx          context.Context
+	sandbox      Sandbox
+	token        string
+	forward      ConversationToolForward
+	readOnly     bool
+	workspaceGit bool
+	gitEnv       map[string]string
 }
 
 const agyExec = "workspace_exec"
+
+// A workspace shell must not inherit the CLI's MCP capability (it can
+// execute commands). Give Git its own turn-scoped, single-method relay.
+func (b *agyBridge) startWorkspaceGit(c CommandSpec) (func(), error) {
+	b.workspaceGit = b.forward != nil && !b.readOnly && slices.Contains(c.CredentialBindings, BindGitWorkspace)
+	if !b.workspaceGit || c.environment[SessionGatewayEnv] == "" {
+		return func() {}, nil
+	}
+	key, err := runnerLoginNonce()
+	if err != nil {
+		return nil, err
+	}
+	raw, closeGit, err := startConversationRelay(b.ctx, key, b.gitCall, true)
+	if err != nil {
+		return nil, err
+	}
+	base, relay, err := agyRelay(b.ctx, raw)
+	if err != nil {
+		closeGit()
+		return nil, err
+	}
+	b.gitEnv = map[string]string{SessionGatewayEnv: base + "/internal/agent-tools/" + key + "/mcp", "LF_AGY_MCP_RELAY": relay}
+	return closeGit, nil
+}
+
+func (b *agyBridge) gitCall(ctx context.Context, _ string, raw json.RawMessage) (json.RawMessage, error) {
+	var rpc struct{ Method string }
+	if !b.workspaceGit || b.forward == nil || b.token == "" || b.ctx.Err() != nil || len(raw) > 8192 || json.Unmarshal(raw, &rpc) != nil || rpc.Method != gitCredentialMethod {
+		return nil, errors.New("Git credential relay unavailable")
+	}
+	return b.forward(ctx, b.token, raw)
+}
 
 func (b *agyBridge) call(ctx context.Context, _ string, raw json.RawMessage) (json.RawMessage, error) {
 	var rpc struct {
@@ -33,6 +68,9 @@ func (b *agyBridge) call(ctx context.Context, _ string, raw json.RawMessage) (js
 	}
 	result := func(v any) (json.RawMessage, error) {
 		return json.Marshal(map[string]any{"jsonrpc": "2.0", "id": rpc.ID, "result": v})
+	}
+	if rpc.Method == gitCredentialMethod {
+		return nil, errors.New("use the workspace Git helper")
 	}
 	if rpc.Method == "tools/call" && rpc.Params.Name == agyExec {
 		var args struct{ Command string }
@@ -129,7 +167,12 @@ func (b *agyBridge) exec(request context.Context, command string) (string, error
 		return "", errors.New("AGY 网络保护程序不可用")
 	}
 	shell := guard + "-shell"
-	out, err := b.sandbox.Exec(ctx, CommandSpec{Argv: []string{shell, "-c", command}, CredentialBindings: []CredentialBinding{BindGit, BindMCP}, OwnProcessGroup: true}, nil)
+	binding := BindGit
+	if b.workspaceGit {
+		binding = BindGitWorkspace
+	}
+	spec := CommandSpec{Argv: []string{shell, "-c", command}, CredentialBindings: []CredentialBinding{binding, BindMCP}, OwnProcessGroup: true}
+	out, err := b.sandbox.Exec(ctx, WithCommandEnvironment(spec, b.gitEnv), nil)
 	if len(out) > 96<<10 {
 		out = out[:96<<10] + "\n[output truncated]"
 	}

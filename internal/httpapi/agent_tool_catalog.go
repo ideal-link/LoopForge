@@ -277,6 +277,9 @@ func tapdInnerToolAllowed(mode AgentToolMode, name string) bool {
 func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolSession) []agentToolDescriptor {
 	if session != nil && session.RuntimeMode == domain.AssistantModeWorkspace {
 		out := append(workspaceIntegrationCatalog(session), h.knowledgeReferenceCatalog(ctx, session)...)
+		if canOfferProjectCheckout(session) {
+			out = append(out, projectCheckoutDescriptor())
+		}
 		if !projectLibraryIntent(session) && h.memoryToolOffered(session) {
 			out = append(out, memoryToolDescriptor())
 		}

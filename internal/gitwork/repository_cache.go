@@ -48,6 +48,12 @@ func RepositoryCachePath(root, repositoryID string) string {
 // independent checkout of branch using the refreshed cache as the transport.
 // The destination must be empty. The cache is never needed at runtime.
 func CloneFromRepositoryCache(ctx context.Context, root, repositoryID, remote, branch, workspace string, options CloneOptions, watch procwatch.Options) error {
+	return cloneFromCache(ctx, root, repositoryID, remote, branch, workspace, options, watch, func(ctx context.Context, dir, remote, _ string, watch procwatch.Options) error {
+		return refreshLockedCache(ctx, dir, remote, watch)
+	})
+}
+
+func cloneFromCache(ctx context.Context, root, repositoryID, remote, branch, workspace string, options CloneOptions, watch procwatch.Options, refresh func(context.Context, string, string, string, procwatch.Options) error) error {
 	dir := RepositoryCachePath(root, repositoryID)
 	if dir == "" {
 		return fmt.Errorf("仓库 %q 不能用作缓存目录名", repositoryID)
@@ -68,7 +74,7 @@ func CloneFromRepositoryCache(ctx context.Context, root, repositoryID, remote, b
 			return err
 		}
 		defer unlock()
-		if err := refreshLockedCache(ctx, dir, remote, watch); err != nil {
+		if err := refresh(ctx, dir, remote, branch, watch); err != nil {
 			return err
 		}
 		if err := requireEmptyCloneDirectory(workspace); err != nil {

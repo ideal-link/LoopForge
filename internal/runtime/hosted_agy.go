@@ -118,6 +118,11 @@ func runHostedAgy(ctx context.Context, c CommandSpec, sb Sandbox, token string, 
 		return "", err
 	}
 	bridge := &agyBridge{ctx: ctx, sandbox: sb, token: token, forward: forward, readOnly: c.AgentCLI.ReadOnly}
+	closeGit, err := bridge.startWorkspaceGit(c)
+	if err != nil {
+		return "", err
+	}
+	defer closeGit()
 	extras := map[string]http.Handler{}
 	servers := map[string]any{}
 	for _, a := range assets {
