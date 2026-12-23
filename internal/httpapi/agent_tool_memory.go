@@ -41,7 +41,7 @@ func memoryToolDescriptor() agentToolDescriptor {
 
 func (h *agentToolGateway) saveMemory(session *AgentToolSession, raw json.RawMessage) (map[string]any, error) {
 	lang := sessionLanguage(session)
-	if !h.memoryToolOffered(session) {
+	if !h.memoryToolOffered(session) || projectLibraryIntent(session) {
 		return mcpToolTextResult(lang.Text("用户没有打开记忆，不能保存。", "The user has not turned on memory."), true), nil
 	}
 	var input map[string]json.RawMessage

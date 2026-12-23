@@ -1,0 +1,12 @@
+[Unit]
+Description=LoopForge private checkpoint bridge
+
+[Socket]
+ListenStream=/run/loopforge-checkpoints/bridge.sock
+SocketMode=0600
+DirectoryMode=0700
+Accept=yes
+MaxConnections=6
+
+[Install]
+WantedBy=sockets.target

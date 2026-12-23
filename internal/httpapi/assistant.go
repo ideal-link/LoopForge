@@ -372,6 +372,7 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 			}
 		}()
 		sess.approvalReviewer = reviewer
+		sess.agy = cliEngine == runtime.AgentCLIAntigravity
 		sess.RunID = req.RunID
 		sess.ChatSessionID = req.SessionID
 		sess.ChatOwnerID = ownerID

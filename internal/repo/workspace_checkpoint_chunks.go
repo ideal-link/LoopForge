@@ -1,7 +1,9 @@
 package repo
 
 import (
+	"agentflow/internal/checkpointstore"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -82,13 +84,25 @@ func (r *RunsRepo) SaveWorkspaceCheckpointStream(runID, token string, now time.T
 	if size == 0 {
 		return fmt.Errorf("empty workspace checkpoint")
 	}
+	return r.publishCheckpoint(runID, token, now, id, size, count, hex.EncodeToString(hash.Sum(nil)), &commitMayHavePublished)
+}
+
+// PublishExternalCheckpoint uses the same lease CAS as chunk storage. Only
+// a verified immutable object may replace a previous manifest.
+func (r *RunsRepo) PublishExternalCheckpoint(runID, token, id string, size int64, digest string) error {
+	if !checkpointstore.Valid(id, size, digest) {
+		return fmt.Errorf("invalid external checkpoint manifest")
+	}
+	return r.publishCheckpoint(runID, token, time.Now().UTC(), id, size, 0, digest, nil)
+}
+func (r *RunsRepo) publishCheckpoint(runID, token string, now time.Time, id string, size int64, count int, digest string, published *bool) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
 		if _, err := r.takeRunForUpdate(tx, runID); err != nil {
 			return err
 		}
 		result := tx.Model(&WorkspaceCheckpoint{}).Where("run_id = ? AND lease_token = ? AND lease_until > ?", runID, token, time.Now().UTC()).Updates(map[string]any{
 			"archive": nil, "archive_id": id, "archive_bytes": size, "archive_chunks": count,
-			"sha256": hex.EncodeToString(hash.Sum(nil)), "saved_at": now, "error": "", "save_failures": 0, "save_retry_at": nil,
+			"sha256": digest, "saved_at": now, "error": "", "save_failures": 0, "save_retry_at": nil,
 		})
 		if result.Error != nil {
 			return result.Error
@@ -100,12 +114,17 @@ func (r *RunsRepo) SaveWorkspaceCheckpointStream(runID, token string, now time.T
 			return err
 		}
 		// A lost commit reply does not prove that the manifest was rolled back.
-		commitMayHavePublished = true
+		if published != nil {
+			*published = true
+		}
 		return nil
 	})
 }
 
 func (r *RunsRepo) OpenWorkspaceCheckpointArchive(runID string) (io.ReadCloser, error) {
+	return r.OpenWorkspaceCheckpointContext(context.Background(), runID)
+}
+func (r *RunsRepo) OpenWorkspaceCheckpointContext(ctx context.Context, runID string) (io.ReadCloser, error) {
 	var item WorkspaceCheckpoint
 	if err := r.DB.Where("run_id = ?", runID).Take(&item).Error; err != nil {
 		return nil, err
@@ -119,6 +138,9 @@ func (r *RunsRepo) OpenWorkspaceCheckpointArchive(runID string) (io.ReadCloser, 
 			return nil, fmt.Errorf("工作区快照校验失败")
 		}
 		return io.NopCloser(bytes.NewReader(item.Archive)), nil
+	}
+	if item.ArchiveChunks == 0 {
+		return checkpointstore.Open(ctx, item.ArchiveID, item.ArchiveBytes, item.SHA256)
 	}
 	if item.ArchiveBytes <= 0 || item.ArchiveBytes > workspaceCheckpointArchiveBytes || item.ArchiveChunks != int((item.ArchiveBytes+workspaceCheckpointChunkBytes-1)/workspaceCheckpointChunkBytes) || len(item.SHA256) != 64 {
 		return nil, fmt.Errorf("工作区快照校验失败：invalid manifest")

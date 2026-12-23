@@ -84,6 +84,7 @@ type AgentToolSession struct {
 	// personal session is stored only after the reply, so proposal checks
 	// read the request before the saved session.
 	turnMessages     []assistantMessage
+	agy              bool
 	SandboxProfileID string
 	// workspaceRunID is the one workspace an ordinary conversation is bound
 	// to: one it opened itself, or the LOOP run of an issue.

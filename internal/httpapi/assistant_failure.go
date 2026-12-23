@@ -217,6 +217,16 @@ func classifyAssistantFailureText(f domain.AssistantFailure, err error, text str
 		}
 		return f
 	}
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "function_declarations[") && (strings.Contains(lower, "invalid_argument") || strings.Contains(lower, "generatecontentrequest.tools[")) {
+		f.Code, f.Phase, f.StatusCode = "TOOL_SCHEMA_INVALID", "setup", http.StatusBadRequest
+		f.Message = lang.Text("模型拒绝了工具参数定义，请检查平台或 MCP 工具配置。", "The model rejected a tool schema. Check platform or MCP tool settings.")
+		if strings.Contains(lower, ".enum[") && strings.Contains(lower, "cannot be empty") {
+			f.Message = lang.Text("模型拒绝了工具参数中的空枚举值，请联系管理员修正工具定义。", "The model rejected an empty enum value. Ask an administrator to fix the tool schema.")
+		}
+		f.Suggestion = lang.Text("请管理员检查本轮工具列表中的参数定义，修复后再重试。", "Check the tool definitions for this turn before retrying.")
+		return f
+	}
 	status := assistantHTTPStatus(text)
 	var credentialFailure assistantCredentialError
 	codeBuddyCredential := errors.As(err, &credentialFailure) && credentialFailure.engine == assistantEngineCodeBuddy

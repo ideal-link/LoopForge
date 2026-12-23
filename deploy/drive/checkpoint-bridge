@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""One systemd socket connection, one immutable encrypted checkpoint."""
+import os
+import re
+import subprocess
+import sys
+
+def transfer():
+    # No buffering here. age reads the remaining bytes directly from fd 0.
+    line = bytearray()
+    while len(line) < 64:
+        b = os.read(0, 1)
+        if not b:
+            return 1
+        if b == b'\n':
+            break
+        line.extend(b)
+    match = re.fullmatch(rb'(GET|PUT) (ext1-[0-9a-f]{48})', line)
+    if not match:
+        return 1
+    remote = os.environ['CHECKPOINT_REMOTE'].rstrip('/') + '/' + match[2].decode() + '.age'
+    rclone = ['/usr/bin/rclone', '--config', '/etc/loopforge-drive/rclone.conf',
+              '--contimeout', '10s', '--timeout', '60s', '--retries', '1',
+              '--low-level-retries', '3', '--drive-chunk-size', '16M']
+    age = '/usr/bin/age'
+    upload = match[1] == b'PUT'
+    if upload:
+        first = [age, '-R', '/etc/loopforge-drive/recipient']
+        second = rclone + ['rcat', '--immutable', remote]
+    else:
+        first = rclone + ['cat', remote]
+        second = [age, '-d', '-i', '/etc/loopforge-drive/restore.agekey']
+    with subprocess.Popen(first, stdout=subprocess.PIPE) as producer:
+        with subprocess.Popen(second, stdin=producer.stdout,
+                              stdout=subprocess.DEVNULL if upload else None) as consumer:
+            producer.stdout.close()
+            if consumer.wait() or producer.wait():
+                return 1
+    if upload:
+        os.write(1, b'OK\n')
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(transfer())

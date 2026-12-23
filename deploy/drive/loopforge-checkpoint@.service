@@ -1,0 +1,16 @@
+[Unit]
+Description=LoopForge encrypted checkpoint transfer
+
+[Service]
+Environment=CHECKPOINT_REMOTE=lfdrive:LoopForge/Checkpoints-v1
+ExecStart=/usr/local/libexec/loopforge-checkpoint
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=14min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/loopforge-drive
+UMask=0077

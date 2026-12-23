@@ -32,7 +32,7 @@ func (e *Engine) EndConversationWorkspaceUseAsync(ctx context.Context, id, token
 	if err != nil {
 		return nil, err
 	}
-	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointSaveTimeout())
 	saveCtx = WithConversationWorkspaceToken(saveCtx, saveToken, id)
 	e.conversationSaves.Store(saveToken, context.CancelFunc(cancel))
 	done := make(chan error, 1)

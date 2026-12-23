@@ -1,0 +1,31 @@
+# Encrypted Google Drive workspace checkpoints
+
+The optional Linux bridge uses a private Unix socket and one systemd service per transfer. Only the host needs rclone, Python 3 and age. Do not put credentials, key material or the socket inside a checkout, a runner, an agent sandbox or a published directory.
+
+1. Configure a private rclone remote named `lfdrive` in `/etc/loopforge-drive/rclone.conf`. Use a dedicated archive directory. The service defaults to `lfdrive:LoopForge/Checkpoints-v1`. Override `CHECKPOINT_REMOTE` with a systemd drop-in if needed.
+2. Install a private age identity as `/etc/loopforge-drive/restore.agekey` and its public recipient as `/etc/loopforge-drive/recipient`. Use root-owned files with mode 0600 and directory mode 0700. Keep a separate protected recovery copy of the private key and database. Changing keys or remote directories without migrating older objects can prevent recovery.
+3. Install the bridge from this directory.
+
+```sh
+install -Dm755 checkpoint-bridge /usr/local/libexec/loopforge-checkpoint
+install -m644 loopforge-checkpoint.socket loopforge-checkpoint@.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now loopforge-checkpoint.socket
+```
+
+4. Add the following settings to the existing platform service. Merge them with existing volumes and environment variables. The platform must be able to open the root-only socket. Check the service after a reboot.
+
+```yaml
+services:
+  platform:
+    volumes:
+      - /run/loopforge-checkpoints:/run/loopforge-checkpoints:ro
+    environment:
+      LOOPFORGE_CHECKPOINT_SOCKET: /run/loopforge-checkpoints/bridge.sock
+```
+
+Local platform workspaces use the bridge from 128 MiB compressed or above the legacy 2 GiB expanded budget. Limits are 4 GiB compressed, 8 GiB expanded and 100,000 entries. Smaller archives keep database storage. Remote runner RPC limits are unchanged. Capture needs temporary disk space for one compressed file. Restore uses a private staging tree. Allow up to 13 minutes for a save including verification.
+
+After upload the platform downloads and verifies the plaintext SHA-256 and length. Only the current workspace lease can publish the new manifest. A failed transfer leaves the previous manifest and checkout available. The usual idle cleanup still applies after a verified save. A DB manifest with `archive_id` starting with `ext1-` and zero chunks points to `<archive_id>.age`. Restore checks the digest and unpacks into a temporary directory before making the files visible. Keep the bridge enabled as long as any external manifests exist. Older releases cannot restore those manifests.
+
+Cloud files are independent archives. Superseded versions, interrupted uploads and deleted tasks can leave unreferenced objects. Account for any historical database backups and active transfers before retiring old versions. Recovery requires the corresponding database manifest and age identity. Test restoration to an empty directory before freeing any original files.

@@ -186,6 +186,9 @@ func (h *agentToolGateway) toolList(ctx context.Context, session *AgentToolSessi
 	out := make([]map[string]any, 0, len(catalog))
 	for _, tool := range catalog {
 		tool = localizeSessionTool(session, tool)
+		if session.agy {
+			tool.InputSchema = agySchema(tool.InputSchema)
+		}
 		item := map[string]any{
 			"name":        tool.Name,
 			"description": tool.Description,
@@ -435,6 +438,9 @@ func (h *agentToolGateway) callTerminal(session *AgentToolSession, name string, 
 func (h *agentToolGateway) dispatch(ctx context.Context, session *AgentToolSession, tool agentToolDescriptor, args map[string]any) (string, error) {
 	if session.Mode == AgentToolAssistant && session.ExecMode.ReviewWrites {
 		ctx = withAssistantApprovalReviewer(ctx, session.approvalReviewer)
+	}
+	if tool.Kind == "project-library" && tool.Name == projectLibraryTool {
+		return h.addProjectEntry(ctx, session, args)
 	}
 	if tool.Kind == "clarify-source" {
 		return readClarifySource(session, tool.Name, args)

@@ -273,7 +273,7 @@ func tapdInnerToolAllowed(mode AgentToolMode, name string) bool {
 func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolSession) []agentToolDescriptor {
 	if session != nil && session.RuntimeMode == domain.AssistantModeWorkspace {
 		out := append(workspaceIntegrationCatalog(session), h.knowledgeReferenceCatalog(ctx, session)...)
-		if h.memoryToolOffered(session) {
+		if !projectLibraryIntent(session) && h.memoryToolOffered(session) {
 			out = append(out, memoryToolDescriptor())
 		}
 		for i, tool := range out {
@@ -326,8 +326,12 @@ func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolS
 	if session.Mode == AgentToolClarify && clarifyRepos {
 		out = append(out, clarifySourceTools...)
 	}
+	focused := focusLibraryCatalog(session)
 	seen := map[string]bool{}
 	for _, server := range session.MCPServers {
+		if focused && !session.SelectedMCPIDs[server.ID] {
+			continue
+		}
 		kind := classifyClarifyMCP(server)
 		prefix := kind
 		if kind == "other" {
@@ -366,6 +370,9 @@ func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolS
 	}
 	if session.Mode == AgentToolAssistant || session.Mode == AgentToolClarify || session.Mode == AgentToolScheduled {
 		for _, name := range agentToolKindAllowlistNames(session.Mode, "agentflow") {
+			if focused && !strings.HasPrefix(name, "knowledge_") && !strings.HasPrefix(name, "projects_") && !strings.HasPrefix(name, "runs_") {
+				continue
+			}
 			if session.Mode == AgentToolScheduled && session.ExecMode.DeferSOP && assistantDeferredSOPTool(name) {
 				continue
 			}
@@ -391,7 +398,13 @@ func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolS
 	// assisted 的每项写入在执行入口审查；auto 直接执行。
 	// confirm 模式目录里没有写工具，模型只能提交草稿。
 	if session.Mode == AgentToolAssistant {
+		if h.canAddProjectEntry(session) {
+			out = append(out, projectLibraryDescriptor())
+		}
 		for _, name := range agentflowAssistantWriteToolNames(session.ExecMode) {
+			if focused {
+				break
+			}
 			ns := namespaceAgentTool("agentflow", name)
 			if seen[ns] {
 				continue
@@ -420,7 +433,7 @@ func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolS
 		if strings.TrimSpace(session.SpaceID) != "" {
 			out = append(out, publishArtifactDescriptor(session, false))
 		}
-		if h.memoryToolOffered(session) {
+		if !projectLibraryIntent(session) && h.memoryToolOffered(session) {
 			out = append(out, memoryToolDescriptor())
 		}
 	}

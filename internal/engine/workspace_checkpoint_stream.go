@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"agentflow/internal/checkpointstore"
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
 	"agentflow/internal/runtime"
@@ -26,11 +27,14 @@ func (e *Engine) saveConversationWorkspace(ctx context.Context, run domain.Run, 
 	defer func() { file.Close(); os.Remove(file.Name()) }()
 	digest := sha256.New()
 	var destination io.Writer = file
-	if previous != nil {
+	remote := e.defaultExecutionRunner(run) != "" || e.foreignWorkspaceBind(run)
+	external := checkpointstore.Enabled() && !remote
+	var large bool
+	if previous != nil || external {
 		destination = io.MultiWriter(file, digest)
 	}
 	runner := e.defaultExecutionRunner(run) != ""
-	if runner || e.foreignWorkspaceBind(run) {
+	if remote {
 		if err = e.downloadConversationCheckpoint(ctx, run, destination); err != nil {
 			if previous != nil && !runner && errors.Is(err, os.ErrNotExist) && e.workerWorkspaceMissing(ctx, run, token) {
 				return e.reuseWorkspaceCheckpoint(ctx, run.ID, token, previous)
@@ -48,7 +52,12 @@ func (e *Engine) saveConversationWorkspace(ctx context.Context, run domain.Run, 
 		if reason != "" {
 			return fmt.Errorf("%s", reason)
 		}
-		err = runtime.CreateWorkspaceCheckpointToContext(ctx, root, workspaceCheckpointContextWriter{ctx, destination})
+		out := workspaceCheckpointContextWriter{ctx, destination}
+		if external {
+			large, err = runtime.CreateLargeWorkspaceCheckpointToContext(ctx, root, out)
+		} else {
+			err = runtime.CreateWorkspaceCheckpointToContext(ctx, root, out)
+		}
 		if os.IsNotExist(err) {
 			// A missing file inside an existing checkout does not make an
 			// empty archive safe to use in its place.
@@ -79,11 +88,31 @@ func (e *Engine) saveConversationWorkspace(ctx context.Context, run domain.Run, 
 	}
 	// A reclaim retry still captures late edits, but a byte-for-byte match
 	// does not need to write the already stored checkpoint again.
-	if previous != nil && hex.EncodeToString(digest.Sum(nil)) == previous.SHA256 && e.reuseWorkspaceCheckpoint(ctx, run.ID, token, previous) == nil {
+	if previous != nil && !(external && previous.ArchiveBytes >= checkpointstore.Threshold && previous.ArchiveChunks > 0) && hex.EncodeToString(digest.Sum(nil)) == previous.SHA256 && e.reuseWorkspaceCheckpoint(ctx, run.ID, token, previous) == nil {
 		return nil
+	}
+	size, err := file.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return err
 	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return err
+	}
+	if external && (large || size >= checkpointstore.Threshold) {
+		sum := hex.EncodeToString(digest.Sum(nil))
+		if previous == nil {
+			if meta, ok := e.repo.WorkspaceCheckpoint(run.ID); ok && meta.SHA256 == sum && meta.ArchiveChunks == 0 && meta.ArchiveID != "" && e.reuseWorkspaceCheckpoint(ctx, run.ID, token, &meta) == nil {
+				return nil
+			}
+		}
+		id, err := checkpointstore.Put(ctx, file, size, sum)
+		if err != nil {
+			return fmt.Errorf("工作区云端快照保存或校验失败，已保留原工作区: %w", err)
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		return e.repo.PublishExternalCheckpoint(run.ID, token, id, size, sum)
 	}
 	return e.repo.SaveWorkspaceCheckpointStream(run.ID, token, time.Now().UTC(), workspaceCheckpointContextReader{ctx, file})
 }
@@ -302,16 +331,22 @@ func legacyCheckpointMissingPath(message string) bool {
 }
 
 func (e *Engine) restoreConversationCheckpoint(ctx context.Context, run domain.Run, root string) error {
-	source, err := e.repo.OpenWorkspaceCheckpointArchive(run.ID)
+	source, err := e.repo.OpenWorkspaceCheckpointContext(ctx, run.ID)
 	if err != nil {
 		return err
 	}
 	defer source.Close()
 	sourceReader := workspaceCheckpointContextReader{ctx, source}
+	meta, ok := e.repo.WorkspaceCheckpoint(run.ID)
+	if !ok {
+		return fmt.Errorf("missing checkpoint manifest")
+	}
 	if root != "" {
+		if checkpointstore.Valid(meta.ArchiveID, meta.ArchiveBytes, meta.SHA256) {
+			return runtime.RestoreLargeWorkspaceCheckpointFrom(root, sourceReader)
+		}
 		return runtime.RestoreWorkspaceCheckpointFrom(root, sourceReader)
 	}
-	meta, _ := e.repo.WorkspaceCheckpoint(run.ID)
 	if meta.ArchiveBytes <= runtime.WorkspaceCheckpointMaxBytes {
 		archive, err := io.ReadAll(io.LimitReader(sourceReader, runtime.WorkspaceCheckpointMaxBytes+1))
 		if err != nil {
@@ -355,7 +390,7 @@ func (e *Engine) restoreConversationCheckpoint(ctx context.Context, run domain.R
 }
 
 func (e *Engine) verifyStoredCheckpoint(ctx context.Context, id string) error {
-	source, err := e.repo.OpenWorkspaceCheckpointArchive(id)
+	source, err := e.repo.OpenWorkspaceCheckpointContext(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -386,4 +421,11 @@ func (w workspaceCheckpointContextWriter) Write(data []byte) (int, error) {
 		return 0, err
 	}
 	return w.destination.Write(data)
+}
+
+func checkpointSaveTimeout() time.Duration {
+	if checkpointstore.Enabled() {
+		return 13 * time.Minute
+	}
+	return 5 * time.Minute
 }

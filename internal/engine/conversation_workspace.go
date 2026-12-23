@@ -505,7 +505,7 @@ func (e *Engine) claimIdleConversationWorkspace(run domain.Run, now time.Time) (
 		needsSave = heldWorkspaceCheckpointNeedsSave(meta, idleSince, now)
 	}
 	if needsSave {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), checkpointSaveTimeout())
 		defer cancel()
 		ctx = WithConversationWorkspaceToken(ctx, token, run.ID)
 		var previous *repo.WorkspaceCheckpoint

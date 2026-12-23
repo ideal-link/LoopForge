@@ -281,3 +281,38 @@ func TestWorkspaceCheckpointHeartbeatDuringCaptureDefersCleanup(t *testing.T) {
 		t.Fatal("background release overwrote new heartbeat", meta.LastUsedAt)
 	}
 }
+
+func TestExternalCheckpointLeaseCAS(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run := domain.Run{ID: "cloud", Status: "succeeded", Nodes: map[string]*domain.NodeRun{}}
+	if err = s.PutRun(run); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	token, err := s.BeginWorkspaceUse(run.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SaveWorkspaceCheckpointStream(run.ID, token, now, bytes.NewBufferString("previous")); err != nil {
+		t.Fatal(err)
+	}
+	id := "ext1-" + fmt.Sprintf("%048x", 1)
+	sum := fmt.Sprintf("%064x", 1234)
+	if !errors.Is(s.PublishExternalCheckpoint(run.ID, "stale", id, 1<<30, sum), ErrWorkspaceInUse) {
+		t.Fatal("stale lease published")
+	}
+	if data, err := s.WorkspaceCheckpointArchive(run.ID); err != nil || string(data) != "previous" {
+		t.Fatal("original lost", err)
+	}
+	if err = s.PublishExternalCheckpoint(run.ID, token, id, 1<<30, sum); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := s.WorkspaceCheckpoint(run.ID)
+	if meta.ArchiveID != id || meta.ArchiveChunks != 0 || meta.SHA256 != sum {
+		t.Fatal(meta)
+	}
+}

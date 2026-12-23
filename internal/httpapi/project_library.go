@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"agentflow/internal/domain"
 	"agentflow/internal/repo"
 	"github.com/gin-gonic/gin"
 )
@@ -37,13 +36,7 @@ func (h *knowledgeHandlers) library(c *gin.Context) {
 			fail(403, "仅项目成员可查看")
 			return
 		}
-		edit = p.OwnerID == u.ID
-		for _, m := range p.Members {
-			if m.UserID == u.ID && m.Role == domain.ProjectRoleMaintainer {
-				edit = true
-			}
-		}
-		edit = edit && p.ArchivedAt == nil
+		edit = mayEditLibrary(p, u.ID)
 	}
 	if c.Request.Method == "GET" {
 		id := c.Query("id")
