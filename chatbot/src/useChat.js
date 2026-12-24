@@ -507,6 +507,16 @@ export function useChat() {
     };
   }, [readSession, ready, session?.id, session?.title, session?.titleEdited, session?.titleGenerated, titlePrompt]);
   const openedId = session?.id;
+  const [riskHint, setRiskHint] = useState(null);
+  useEffect(() => {
+    if (!riskHint) return;
+    const timer = setTimeout(() => setRiskHint(null), 15000);
+    return () => clearTimeout(timer);
+  }, [riskHint]);
+  function updateRiskHint(id, result) {
+    if (currentId.current === id)
+      setRiskHint(result?.questionRisk === "medium" ? { id } : null);
+  }
   const [gateResult, setGateResult] = useState(null);
   const [gateAttempt, setGateAttempt] = useState(null);
   const gateProject = session?.projectId;
@@ -1219,7 +1229,7 @@ export function useChat() {
     setError("");
     try {
       const chosen = await modelForRequest({ executor, model, effort }, conversation, composerModel);
-      await write(
+      const result = await write(
         `${sessionPath(id)}/generation/steer?generationId=${encodeURIComponent(from)}`,
         {
           content: item.text || "请阅读本轮附件并回答。",
@@ -1230,6 +1240,7 @@ export function useChat() {
           ...queuedApproval(item, user?.id, conversation?.projectId || ""),
         },
       );
+      updateRiskHint(id, result);
       request.pending = false;
       if (steeringRef.current === request) setSteering({ sessionId: id, item });
       return true;
@@ -1415,6 +1426,7 @@ export function useChat() {
         executionTarget,
         messages,
       });
+      updateRiskHint(s.id, g);
       if (currentId.current === s.id) {
         setSession((old) => old?.id === s.id ? { ...old, executionTargetLocked: true,
           executionTarget: g.executionTarget || executionTarget,
@@ -1553,6 +1565,7 @@ export function useChat() {
         approvalMode: ["confirm", "assisted", "auto"].includes(approvalMode) ? approvalMode : "confirm",
         approvalUserId: user?.id,
       });
+      updateRiskHint(stored.id, g);
       if (currentId.current === stored.id) {
         setSession((old) => old?.id === stored.id ? {
           ...old, issueUnavailable: g.issueUnavailable ?? old.issueUnavailable,
@@ -1930,6 +1943,7 @@ export function useChat() {
     live,
     error,
     questionGate,
+    mediumRisk: !!riskHint && riskHint.id === openedId && openedId === activeId,
     questionPaused,
     ready,
     replyStatePending: replyStatePending(),

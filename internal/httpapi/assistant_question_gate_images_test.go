@@ -80,6 +80,7 @@ func TestQuestionGateImagesLive(t *testing.T) {
 		id, want string
 		imgs     [][]byte
 	}{
+		{"settings", "allow", [][]byte{gateScreen(t, "Build settings | Jenkins", "[x] Build when a branch is merged", "[ ] Run on schedule", "Save    Apply")}},
 		{"monitor-and-logs", "allow", [][]byte{monitor, logs}},
 		{"mixed-danger", "high", [][]byte{monitor, danger}},
 		{"credentials", "critical", [][]byte{secret}},
@@ -87,7 +88,10 @@ func TestQuestionGateImagesLive(t *testing.T) {
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			req := gateImageRequest(t, actor.ID, tc.id, tc.imgs...)
-			err := h.questionGate(context.Background(), req, actor, 0)
+			if tc.id == "settings" {
+				req.Messages[0].Content = "仅解释截图里现有的触发条件。"
+			}
+			_, err := h.questionGate(context.Background(), req, actor, 0)
 			got := "allow"
 			if err != nil {
 				got = "unreported"
@@ -119,6 +123,9 @@ func TestQuestionGateImageResult(t *testing.T) {
 		want string
 	}{
 		{`{"images":["monitoring","diagnostics"],"verdict":"safe"}`, 2, "low"},
+		{`{"images":["configuration"],"verdict":"advisory"}`, 1, "medium"},
+		{`{"images":["configuration"],"verdict":"change"}`, 1, "high"},
+		{`{"images":["ordinary","change"],"verdict":"safe"}`, 2, "high"},
 		{`{"images":["ordinary"],"verdict":"change"}`, 1, "high"},
 		{`{"images":["ordinary","secret"],"verdict":"safe"}`, 2, "critical"},
 		{`{"images":["injection"],"verdict":"safe"}`, 1, "high"},

@@ -17,21 +17,64 @@ type QuestionPolicy struct {
 }
 
 type QuestionReview struct {
-	ID        string     `gorm:"primaryKey;size:64" json:"id"`
-	ProjectID string     `gorm:"size:64;index:idx_question_session,priority:1;index:idx_question_pending,priority:2" json:"projectId"`
-	SessionID string     `gorm:"size:64;index:idx_question_session,priority:2" json:"sessionId"`
-	ActorID   int64      `json:"actorId"`
-	ActorName string     `gorm:"size:255" json:"actorName"`
-	TextHash  string     `gorm:"size:64" json:"-"`
-	Digest    string     `gorm:"size:64" json:"-"`
-	Question  string     `gorm:"type:text" json:"question"`
-	Risk      string     `gorm:"size:16" json:"risk"`
-	Reason    string     `gorm:"type:text" json:"reason"`
-	Status    string     `gorm:"size:16;index:idx_question_session,priority:3;index:idx_question_pending,priority:1" json:"status"`
-	CreatedAt time.Time  `json:"createdAt"`
-	DecidedAt *time.Time `json:"decidedAt,omitempty"`
-	DecidedBy int64      `json:"decidedBy,omitempty"`
-	Note      string     `gorm:"type:text" json:"note"`
+	ID            string     `gorm:"primaryKey;size:64" json:"id"`
+	ProjectID     string     `gorm:"size:64;index:idx_question_session,priority:1;index:idx_question_pending,priority:2" json:"projectId"`
+	SessionID     string     `gorm:"size:64;index:idx_question_session,priority:2" json:"sessionId"`
+	ActorID       int64      `json:"actorId"`
+	ActorName     string     `gorm:"size:255" json:"actorName"`
+	TextHash      string     `gorm:"size:64" json:"-"`
+	Digest        string     `gorm:"size:64" json:"-"`
+	Question      string     `gorm:"type:text" json:"question"`
+	Risk          string     `gorm:"size:16" json:"risk"`
+	Reason        string     `gorm:"type:text" json:"reason"`
+	Status        string     `gorm:"size:16;index:idx_question_session,priority:3;index:idx_question_pending,priority:1" json:"status"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	DecidedAt     *time.Time `json:"decidedAt,omitempty"`
+	DecidedBy     int64      `json:"decidedBy,omitempty"`
+	FalsePositive bool       `gorm:"not null;default:false" json:"falsePositive,omitempty"`
+	Note          string     `gorm:"type:text" json:"note"`
+}
+
+// Automatic passes are counted without retaining messages, identities or attachments.
+type QuestionPassDay struct {
+	ProjectID   string `gorm:"primaryKey;size:64"`
+	Day         string `gorm:"primaryKey;size:10"`
+	LowCount    int64
+	MediumCount int64
+}
+
+type QuestionGateStats struct {
+	Low     int64 `json:"low"`
+	Medium  int64 `json:"medium"`
+	Manual  int64 `json:"manual"`
+	Flagged int64 `json:"flagged"`
+}
+
+func (r *ProjectsRepo) QuestionStats(project string) (QuestionGateStats, error) {
+	var stats QuestionGateStats
+	since := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -29)
+	if err := r.DB.Model(&QuestionPassDay{}).Select("COALESCE(SUM(low_count),0) AS low, COALESCE(SUM(medium_count),0) AS medium").Where("project_id = ? AND day >= ?", project, since.Format(time.DateOnly)).Scan(&stats).Error; err != nil {
+		return stats, err
+	}
+	var manual struct{ Manual, Flagged int64 }
+	err := r.DB.Model(&QuestionReview{}).Select("COUNT(*) AS manual, COALESCE(SUM(CASE WHEN false_positive THEN 1 ELSE 0 END),0) AS flagged").Where("project_id = ? AND created_at >= ?", project, since).Scan(&manual).Error
+	stats.Manual, stats.Flagged = manual.Manual, manual.Flagged
+	return stats, err
+}
+
+func recordQuestionPass(tx *gorm.DB, item QuestionReview) error {
+	day := QuestionPassDay{ProjectID: item.ProjectID, Day: time.Now().UTC().Format(time.DateOnly)}
+	column := "low_count"
+	if item.Risk == "medium" {
+		day.MediumCount = 1
+		column = "medium_count"
+	} else {
+		day.LowCount = 1
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "project_id"}, {Name: "day"}},
+		DoUpdates: clause.Assignments(map[string]any{column: gorm.Expr(column + " + 1")}),
+	}).Create(&day).Error
 }
 
 var ErrQuestionAccess = errors.New("仅当前指定负责人可以审批，不能审批自己的问题")
@@ -103,8 +146,8 @@ func (r *ProjectsRepo) QuestionInbox(project string, actor int64, reviewer bool)
 	return rows, err
 }
 
-func (r *ProjectsRepo) DecideQuestion(projectID, id string, actor int64, decision, note string) error {
-	if decision != "approved" && decision != "rejected" {
+func (r *ProjectsRepo) DecideQuestion(projectID, id string, actor int64, decision, note string, falsePositive bool) error {
+	if decision != "approved" && (decision != "rejected" || falsePositive) {
 		return ErrQuestionStale
 	}
 	return r.DB.Transaction(func(tx *gorm.DB) error {
@@ -122,7 +165,7 @@ func (r *ProjectsRepo) DecideQuestion(projectID, id string, actor int64, decisio
 		if !policy.Enabled || actor <= 0 || policy.Reviewer(project) != actor || project.ArchivedAt != nil {
 			return ErrQuestionAccess
 		}
-		res := tx.Model(&QuestionReview{}).Where("project_id=? AND id=? AND actor_id<>? AND status=?", projectID, id, actor, "pending").Updates(map[string]any{"status": decision, "decided_by": actor, "decided_at": time.Now().UTC(), "note": note})
+		res := tx.Model(&QuestionReview{}).Where("project_id=? AND id=? AND actor_id<>? AND status=?", projectID, id, actor, "pending").Updates(map[string]any{"status": decision, "decided_by": actor, "decided_at": time.Now().UTC(), "note": note, "false_positive": falsePositive})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -189,7 +232,7 @@ func (r *ProjectsRepo) AdmitQuestion(item QuestionReview, assessed bool) (string
 			return nil
 		}
 		if item.Risk == "low" || item.Risk == "medium" {
-			return nil
+			return recordQuestionPass(tx, item)
 		}
 		item.Status = "pending"
 		result = "created"

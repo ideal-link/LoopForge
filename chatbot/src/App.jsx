@@ -2728,6 +2728,11 @@ export default function App() {
         )}
         <div className="composer-region">
           <div className="composer-column">
+            {chat.mediumRisk && !chat.questionPaused && (
+              <div className="runtime-cli-notice" role="status">
+                <span>本次咨询已通过中风险检测。实际变更前请核对目标环境、影响范围和回退方案。</span>
+              </div>
+            )}
             {["pending", "approved", "rejected", "expired"].includes(chat.questionGate?.status) && (
               <div className="runtime-cli-notice" role="status">
                 <span>

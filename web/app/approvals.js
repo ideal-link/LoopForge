@@ -1008,6 +1008,7 @@ function questionApprovalCard(row){
     <textarea data-human-context class="input" rows="2" maxlength="500" aria-label="审批意见" placeholder="审批意见（可选，提问人可见）"></textarea>
     <div class="qgate-actions"><span class="ap-meta">通过后允许原提问人在 30 分钟内重发一次。</span>
     <button type="button" class="button ghost small" data-q-decision="rejected">驳回</button>
+    <button type="button" class="button ghost small" data-q-decision="approved" data-q-false-positive title="记录为误判，仅批准本次问题，不改变后续规则">通过并标记误判</button>
     <button type="button" class="button primary small" data-q-decision="approved">通过</button></div></div></article>`;
 }
 function bindQuestionApprovals(host,rows){
@@ -1019,7 +1020,7 @@ function bindQuestionApprovals(host,rows){
       const decision=button.dataset.qDecision,note=card.querySelector('textarea').value.trim();
       buttons.forEach(b=>b.disabled=true);
       try{
-        await api('/api/assistant/question-gate?projectId='+encodeURIComponent(row.projectId),{method:'POST',body:JSON.stringify({id:row.id,decision,note})});
+        await api('/api/assistant/question-gate?projectId='+encodeURIComponent(row.projectId),{method:'POST',body:JSON.stringify({id:row.id,decision,note,falsePositive:button.hasAttribute("data-q-false-positive")})});
         toast(decision==='approved'?'已通过，等待提问人重发':'已驳回原问题','ok');
         await renderApprovals(true);
       }catch(e){toast(e.message,'err');buttons.forEach(b=>b.disabled=false)}

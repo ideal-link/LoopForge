@@ -27,6 +27,8 @@ export async function api(path, options = {}) {
       ),
       { status: response.status, code: data?.code },
     );
+  if (response.headers?.get?.("X-LoopForge-Question-Risk") === "medium" && data && typeof data === "object")
+    data.questionRisk = "medium";
   return data;
 }
 export const write = (path, body, method = "POST") =>

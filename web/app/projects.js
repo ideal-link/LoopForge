@@ -262,7 +262,7 @@ async function loadQuestionPolicy(form,saved){
   if(!box||!saved)return;
   const url='/api/assistant/question-gate?projectId='+encodeURIComponent(saved.id)+'&policyOnly=1';
   try{
-    let {policy}=await api(url,{silent:true});
+    let {policy,stats}=await api(url,{silent:true});
     if(!box.isConnected)return;
     const members=(saved.members||[]).filter(m=>m.role!=='viewer'&&Number(m.userId)!==Number(saved.ownerId));
     const options=members.map(m=>`<option value="${Number(m.userId)}">${escapeHTML(userById(m.userId)?.loginName||String(m.userId))}</option>`).join('');
@@ -270,6 +270,8 @@ async function loadQuestionPolicy(form,saved){
       '<label><input type="checkbox" data-q-enabled> 开启门禁</label>')+
       paRow('审批负责人','可选择已保存的可写成员。更换负责人会转交待审批问题，并撤销尚未使用的授权。',
       `<select class="select" aria-label="审批负责人" data-q-reviewer><option value="0">项目所有者（默认）</option>${options}</select>`)+
+      (stats?paRow('近 30 天审核统计','按 UTC 自然日统计，自动通过从功能上线起计。已批准的问题重发不重复计数。',
+        `<span>低风险通过 ${Number(stats.low)} · 中风险提示 ${Number(stats.medium)} · 转人工 ${Number(stats.manual)} · 标记误判 ${Number(stats.flagged)}</span>`):'')+
       paRow('单独保存','立即生效，无需再保存项目设置。','<button type="button" class="button small" disabled>保存门禁设置</button>');
     const enabled=box.querySelector('[data-q-enabled]'),reviewer=box.querySelector('[data-q-reviewer]'),save=box.querySelector('button');
     enabled.checked=policy.enabled;
@@ -295,7 +297,7 @@ function projectMembersPanelHTML(d,saved){
   return paSection('负责人','Owner 是项目的默认责任人，接收需要介入的通知。',`<div class="pa-rows"><div class="member-row owner-row pa-member-row"><span class="member-avatar owner">${userAvatarHTML(owner,48)}</span><span class="member-kind owner">Owner</span>${userCombobox('ownerId',d.ownerId,'请选择项目 Owner')}<span></span></div></div>`)
     +paSection('成员','维护者和成员可推进需求、修改项目内角色与 LOOP；维护者还能管理通知机器人和上报数据源；只读成员只能查看。',`<div class="pa-rows" id="memberRows">${members||'<div class="pa-rows-empty">还没有其他成员</div>'}</div>`,'<button id="addMember" type="button" class="button ghost small">＋ 添加成员</button>')
     +paSection('审批岗位','每人可填写多个岗位，用逗号分隔。同名岗位可由多人担任。调整后，等待中的门禁也会按最新成员名单校验。',projectPositionsHTML(d))
-    +(saved&&Number(saved.ownerId)===Number(state.currentUser?.id)?paSection('运维提问门禁','默认关闭。开启后，平台 Codex 会结合最近对话、提问和本轮图片（静态 PNG、JPEG、WebP）判断风险。高危操作、疑似凭据泄露、无法判断的图片、其他附件或引用会暂停当前会话，交给负责人在「待我确认」审批。负责人本人免审。','<div class="pa-rows" data-qgate>正在读取设置…</div>'):'')
+    +(saved&&Number(saved.ownerId)===Number(state.currentUser?.id)?paSection('运维提问门禁','默认关闭。开启后，平台 Codex 会结合最近对话、提问和本轮图片（静态 PNG、JPEG、WebP）判断风险。只读排障可直接通过，一般配置咨询会提示风险。高危操作、疑似凭据泄露、无法判断的内容、超过 64000 字的提问、其他附件或引用会暂停当前会话，交给负责人在「待我确认」审批。负责人本人免审。','<div class="pa-rows" data-qgate>正在读取设置…</div>'):'')
     +(saved&&canReviewProjectJoin(saved)?paSection('加入申请','通过后申请人立即成为项目成员；通过前可调整授予的角色。',`<div class="pa-rows" data-pa-join-box>${projectJoinRowsHTML(saved)}</div>`):'');
 }
 function projectAdminFormHTML(d,ctx){
