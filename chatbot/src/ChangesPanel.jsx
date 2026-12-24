@@ -108,6 +108,43 @@ function EmptyChanges({ repository }) {
   );
 }
 
+function SnapshotControls({ changes }) {
+  const { snapshot, restoring, previewing, actionError, saved } = changes;
+  const date = snapshot.savedAt && new Date(snapshot.savedAt);
+  const size = snapshot.bytes >= 1048576
+    ? (snapshot.bytes / 1048576).toFixed(2) + " MB"
+    : Math.ceil(snapshot.bytes / 1024) + " KB";
+  const minutes = Math.ceil(snapshot.idleSeconds / 60);
+  const busy = restoring || previewing;
+  return (
+    <section className="changes-snapshot" aria-label="工作区快照">
+      <strong>{saved ? "快照中的改动 · 只读" : "工作区已回收"}</strong>
+      {date ? (
+        <div>快照保存于 <time dateTime={snapshot.savedAt}>{date.toLocaleString()}</time>
+          {snapshot.bytes > 0 && <span> · {size}</span>}</div>
+      ) : <div>没有可用的工作区快照。</div>}
+      {snapshot.restorable && date ? (
+        <>
+          {minutes > 0 && <div>恢复后空闲 {minutes} 分钟会再次回收。</div>}
+          <div className="changes-snapshot-actions">
+            <button type="button" disabled={busy} onClick={changes.restore}>
+              {restoring ? "正在恢复…" : snapshot.restore?.status === "failed" ? "重试恢复" : "恢复工作区"}
+            </button>
+            {!saved && <button type="button" disabled={busy} onClick={changes.preview}>
+              {previewing ? "正在读取…" : "查看快照改动"}
+            </button>}
+          </div>
+          {busy && <div role="status">
+            <progress aria-label={restoring ? "恢复进度" : "预览进度"} />
+            {restoring ? "正在恢复文件，完成后自动刷新。" : "正在生成只读预览…"}
+          </div>}
+          {actionError && !busy && <div role="alert" className="changes-note is-error">{actionError}</div>}
+        </>
+      ) : date ? <div>当前无法恢复，请联系项目负责人。</div> : null}
+    </section>
+  );
+}
+
 // The "改动" view of the conversation side panel: every file the agent touched
 // in the workspace, with a line-by-line diff. The workspace git state is the
 // source of truth, so files changed by shell commands show up too.
@@ -183,7 +220,8 @@ export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
           <span className="changes-detail-path" data-i18n-skip="" title={selected.path}>
             {selected.path}
           </span>
-          {onPrepareWorkflowDraft && patch && !patch.binary && selected.status !== "D" && isWorkflowDocument(selected.path) ? (
+          {changes.saved && <span>快照 · 只读</span>}
+          {!changes.saved && onPrepareWorkflowDraft && patch && !patch.binary && selected.status !== "D" && isWorkflowDocument(selected.path) ? (
             <button type="button" className="changes-back" onClick={() => onPrepareWorkflowDraft({ workspacePath: selected.path })}>
               <HarnessIcon name="workflow" size={13} />
               <span>存为流程草稿</span>
@@ -239,6 +277,7 @@ export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
   return (
     <div className="changes-panel">
       {toolbar}
+      {changes?.snapshot && <SnapshotControls changes={changes} />}
       {changes?.warning ? (
         <p className="changes-note is-error" role="alert">
           {changes.warning}
@@ -246,7 +285,9 @@ export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
       ) : null}
       {status === "loading" ? (
         <p className="changes-note">正在读取工作区改动…</p>
-      ) : status === "unavailable" || status === "error" ? (
+      ) : changes?.snapshot && !changes.saved ? (
+        <BranchEntry repository={repository} />
+      ) : !changes?.saved && (status === "unavailable" || status === "error") ? (
         <div className="changes-empty">
           <HarnessIcon name="git" size={24} />
           <p>{changes?.reason || "工作区不可用。"}</p>
@@ -270,6 +311,8 @@ export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
             />
           ))}
         </div>
+      ) : changes?.saved ? (
+        <p className="changes-note">这份快照中没有可预览的代码差异。</p>
       ) : changes?.gitUnavailable ? null : (
         <EmptyChanges repository={repository} />
       )}
@@ -279,7 +322,8 @@ export default function ChangesPanel({ changes, onPrepareWorkflowDraft }) {
         </p>
       ) : null}
       <p className="changes-footnote">
-        只统计相对 HEAD 的未提交改动，包含命令修改的文件；提交 MR 前请逐项核对。
+        {changes?.snapshot ? "预览显示保存时相对 HEAD 的代码差异，过滤敏感路径和依赖目录。" :
+          "只统计相对 HEAD 的未提交改动，包含命令修改的文件。提交 MR 前请逐项核对。"}
       </p>
     </div>
   );

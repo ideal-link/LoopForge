@@ -628,3 +628,85 @@ func TestSharedRunnerWorkspaceRestoreRequiresConnectedRunner(t *testing.T) {
 		checkInfo(id, false, true, "工作区已回收")
 	}
 }
+
+func TestSavedWorkspaceDiffIsBoundToCheckpoint(t *testing.T) {
+	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
+	a, owner, _, viewer, _ := sharedWorkbenchFixture(t)
+	project, _ := a.repo.Project("workbench")
+	project.Members = append(project.Members, domain.ProjectMember{UserID: viewer.ID, Role: "viewer"})
+	if err := a.repo.PutProject(project); err != nil {
+		t.Fatal(err)
+	}
+	a.deps.engine = engine.New(a.repo, runtime.NewManager(t.TempDir()))
+	h := &runsHandlers{deps: a.deps}
+	run, _ := a.repo.RunState("shared-run")
+	root := t.TempDir()
+	mustRunWorkspaceGit(t, root, "init", "-q")
+	mustWriteWorkspaceFile(t, filepath.Join(root, "file.txt"), "initial\n")
+	mustRunWorkspaceGit(t, root, "add", "file.txt")
+	mustRunWorkspaceGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "init")
+	mustWriteWorkspaceFile(t, filepath.Join(root, "file.txt"), "pending\n")
+	data, err := runtime.CreateWorkspaceCheckpoint(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	token, err := h.engine.BeginConversationWorkspaceUse(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.repo.SaveWorkspaceCheckpointStream(run.ID, token, now, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	if err = h.repo.FinishWorkspaceUse(run.ID, token, now, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	run.WorkspaceCleanedAt = now
+	run.Status = "succeeded"
+	if err = h.repo.PutRun(run); err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.GET("/api/runs/:id/workspace", h.runWorkspace)
+	router.GET("/api/runs/:id/workspace/diff", h.runWorkspace)
+	request := func(who domain.User, suffix string, status int) string {
+		t.Helper()
+		req, res := workbenchContext(who, "GET", "/api/runs/shared-run/workspace"+suffix, bytes.NewBuffer(nil))
+		router.ServeHTTP(res, req.Request)
+		if res.Code != status {
+			t.Fatalf("got %d %s", res.Code, res.Body.String())
+		}
+		return res.Body.String()
+	}
+	var info struct {
+		CheckpointSavedAt     string
+		CheckpointBytes       int
+		Restorable, Reclaimed bool
+	}
+	if err = json.Unmarshal([]byte(request(owner, "", 200)), &info); err != nil || !info.Reclaimed || !info.Restorable || info.CheckpointBytes != len(data) {
+		t.Fatalf("info %+v %v", info, err)
+	}
+	query := "/diff?checkpoint=" + info.CheckpointSavedAt
+	request(viewer, query, 403)
+	request(owner, "/diff?checkpoint=stale", 409)
+	request(owner, "/diff", 410)
+	before, _ := h.repo.WorkspaceCheckpoint(run.ID)
+	result := request(owner, query, 200)
+	if !strings.Contains(result, "+pending") || !strings.Contains(result, "-initial") {
+		t.Fatal(result)
+	}
+	cache, err := h.repo.WorkspaceCheckpointPreview(run.ID, before.SHA256)
+	if err != nil || string(cache) != result {
+		t.Fatal("incorrect cached preview")
+	}
+	if result != request(owner, query, 200) {
+		t.Fatal("preview changed")
+	}
+	after, _ := h.repo.WorkspaceCheckpoint(run.ID)
+	if !before.LastUsedAt.Equal(after.LastUsedAt) || after.LeaseToken != "" || after.RestoreStatus != "" {
+		t.Fatalf("preview acquired workspace")
+	}
+	if current, _ := h.repo.RunState(run.ID); current.WorkspaceCleanedAt.IsZero() {
+		t.Fatal("implicit restoration")
+	}
+}

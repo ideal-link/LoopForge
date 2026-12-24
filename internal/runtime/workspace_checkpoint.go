@@ -509,6 +509,20 @@ func RestoreWorkspaceCheckpointFrom(root string, source io.Reader) error {
 	return restoreWorkspaceCheckpointFrom(root, source, WorkspaceCheckpointArchiveMaxBytes, workspaceCheckpointExpandedMax)
 }
 
+// A preview never replaces a workspace or changes its binding. Unpack
+// only into a caller-owned, empty, temporary directory.
+const CheckpointPreviewArchiveLimit = 32 << 20
+
+func UnpackCheckpointPreview(dir string, source io.Reader) error {
+	base, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer base.Close()
+	_, err = unpackCheckpointWithLimits(base, source, CheckpointPreviewArchiveLimit, 192<<20)
+	return err
+}
+
 func RestoreLargeWorkspaceCheckpointFrom(root string, source io.Reader) error {
 	return restoreWorkspaceCheckpointFrom(root, source, checkpointstore.MaxArchive, checkpointstore.MaxExpanded)
 }

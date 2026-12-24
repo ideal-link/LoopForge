@@ -33,6 +33,10 @@ func (workspaceCheckpointChunk) TableName() string { return "run_workspace_check
 // cannot replace the previous archive. Crashed staging rows expire on the next
 // save; deleting a run also deletes all its chunks.
 func (r *RunsRepo) SaveWorkspaceCheckpointStream(runID, token string, now time.Time, source io.Reader) error {
+	return r.SaveCheckpointWithPreview(runID, token, now, source, nil)
+}
+
+func (r *RunsRepo) SaveCheckpointWithPreview(runID, token string, now time.Time, source io.Reader, preview []byte) error {
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
 		return err
@@ -84,24 +88,28 @@ func (r *RunsRepo) SaveWorkspaceCheckpointStream(runID, token string, now time.T
 	if size == 0 {
 		return fmt.Errorf("empty workspace checkpoint")
 	}
-	return r.publishCheckpoint(runID, token, now, id, size, count, hex.EncodeToString(hash.Sum(nil)), &commitMayHavePublished)
+	return r.publishCheckpoint(runID, token, now, id, size, count, hex.EncodeToString(hash.Sum(nil)), &commitMayHavePublished, preview)
 }
 
 // PublishExternalCheckpoint uses the same lease CAS as chunk storage. Only
 // a verified immutable object may replace a previous manifest.
 func (r *RunsRepo) PublishExternalCheckpoint(runID, token, id string, size int64, digest string) error {
+	return r.PublishExternalCheckpointWithPreview(runID, token, id, size, digest, nil)
+}
+
+func (r *RunsRepo) PublishExternalCheckpointWithPreview(runID, token, id string, size int64, digest string, preview []byte) error {
 	if !checkpointstore.Valid(id, size, digest) {
 		return fmt.Errorf("invalid external checkpoint manifest")
 	}
-	return r.publishCheckpoint(runID, token, time.Now().UTC(), id, size, 0, digest, nil)
+	return r.publishCheckpoint(runID, token, time.Now().UTC(), id, size, 0, digest, nil, preview)
 }
-func (r *RunsRepo) publishCheckpoint(runID, token string, now time.Time, id string, size int64, count int, digest string, published *bool) error {
+func (r *RunsRepo) publishCheckpoint(runID, token string, now time.Time, id string, size int64, count int, digest string, published *bool, preview []byte) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
 		if _, err := r.takeRunForUpdate(tx, runID); err != nil {
 			return err
 		}
 		result := tx.Model(&WorkspaceCheckpoint{}).Where("run_id = ? AND lease_token = ? AND lease_until > ?", runID, token, time.Now().UTC()).Updates(map[string]any{
-			"archive": nil, "archive_id": id, "archive_bytes": size, "archive_chunks": count,
+			"diff_preview": preview, "archive": nil, "archive_id": id, "archive_bytes": size, "archive_chunks": count,
 			"sha256": digest, "saved_at": now, "error": "", "save_failures": 0, "save_retry_at": nil,
 		})
 		if result.Error != nil {
@@ -125,8 +133,23 @@ func (r *RunsRepo) OpenWorkspaceCheckpointArchive(runID string) (io.ReadCloser, 
 	return r.OpenWorkspaceCheckpointContext(context.Background(), runID)
 }
 func (r *RunsRepo) OpenWorkspaceCheckpointContext(ctx context.Context, runID string) (io.ReadCloser, error) {
+	return r.openCheckpoint(ctx, runID, "")
+}
+
+func (r *RunsRepo) OpenLocalCheckpointPreview(ctx context.Context, runID, digest string) (io.ReadCloser, error) {
+	if digest == "" {
+		return nil, fmt.Errorf("missing checkpoint digest")
+	}
+	return r.openCheckpoint(ctx, runID, digest)
+}
+
+func (r *RunsRepo) openCheckpoint(ctx context.Context, runID, localDigest string) (io.ReadCloser, error) {
 	var item WorkspaceCheckpoint
-	if err := r.DB.Where("run_id = ?", runID).Take(&item).Error; err != nil {
+	query := r.DB.WithContext(ctx).Omit("diff_preview").Where("run_id = ?", runID)
+	if localDigest != "" {
+		query = query.Where("sha256=? AND (archive_chunks>0 OR COALESCE(archive_id,'')='')", localDigest)
+	}
+	if err := query.Take(&item).Error; err != nil {
 		return nil, err
 	}
 	if item.ArchiveID == "" {

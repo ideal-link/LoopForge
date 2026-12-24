@@ -201,3 +201,23 @@ test("a reclaimed workspace still points at the work branch on the code host", (
     "https://github.com/example/agent-flow/compare/main...feature/fix-1",
   );
 });
+
+test("shows snapshot size, actions, progress and retry only to allowed users", () => {
+  const changes = { status: "unavailable", files: [], snapshot: {
+    savedAt: "2026-01-01T00:00:00Z", bytes: 1048576, idleSeconds: 3600, restorable: true,
+  }, restore: vi.fn(), preview: vi.fn() };
+  const { rerender } = render(<ChangesPanel changes={changes} />);
+  expect(screen.getByText(/1.00 MB/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "查看快照改动" }));
+  expect(changes.preview).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "恢复工作区" }));
+  expect(changes.restore).toHaveBeenCalledTimes(1);
+  rerender(<ChangesPanel changes={{ ...changes, restoring: true }} />);
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "正在恢复…" })).toBeDisabled();
+  rerender(<ChangesPanel changes={{ ...changes, actionError: "恢复失败", snapshot: { ...changes.snapshot, restore: { status: "failed" } } }} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("恢复失败");
+  expect(screen.getByRole("button", { name: "重试恢复" })).toBeEnabled();
+  rerender(<ChangesPanel changes={{ ...changes, snapshot: { ...changes.snapshot, restorable: false } }} />);
+  expect(screen.queryByRole("button", { name: "恢复工作区" })).toBeNull();
+});

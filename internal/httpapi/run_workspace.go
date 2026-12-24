@@ -201,6 +201,10 @@ func (h *runsHandlers) runWorkspace(c *gin.Context) {
 		return
 	}
 	runnerID := h.engine.RunExecutionRunner(owner)
+	if c.FullPath() == "/api/runs/:id/workspace/diff" && c.Query("checkpoint") != "" {
+		h.savedWorkspaceDiff(c, owner)
+		return
+	}
 	if !owner.WorkspaceCleanedAt.IsZero() {
 		if runnerID != "" && c.FullPath() == "/api/runs/:id/workspace" {
 			if status, reason := h.probeRunnerWorkspace(c.Request.Context(), owner, runnerID); status != 0 {

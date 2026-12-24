@@ -138,6 +138,12 @@ func (h *runsHandlers) workspaceLifecycleInfo(c *gin.Context, run domain.Run, pa
 	}
 	payload["restorable"] = restorable
 	payload["checkpointSavedAt"] = meta.SavedAt
+	if meta.SavedAt != nil {
+		payload["checkpointBytes"] = meta.ArchiveBytes
+	}
+	if !run.WorkspaceCleanedAt.IsZero() {
+		payload["reclaimed"] = true
+	}
 	if allowRestore {
 		if state, err := h.engine.WorkspaceRestoreStatus(run.ID); err == nil && (state.Status == "restoring" || state.Status == "failed") {
 			payload["restore"] = state

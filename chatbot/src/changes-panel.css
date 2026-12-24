@@ -370,3 +370,38 @@
     display: none;
   }
 }
+
+.chat-shell .artifact-panel .changes-snapshot {
+  margin: 12px;
+  padding: 12px;
+  color: var(--muted);
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.chat-shell .artifact-panel .changes-snapshot strong {
+  color: var(--text);
+  font-size: 13px;
+}
+.chat-shell .artifact-panel .changes-snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.chat-shell .artifact-panel .changes-snapshot-actions button {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text);
+  background: var(--surface);
+}
+.chat-shell .artifact-panel .changes-snapshot-actions button:first-child {
+  color: var(--surface);
+  background: var(--text);
+}
+.chat-shell .artifact-panel .changes-snapshot-actions button:disabled { opacity: .6; cursor: wait; }
+.chat-shell .artifact-panel .changes-snapshot progress { display: block; width: 100%; height: 6px; margin: 10px 0 4px; }

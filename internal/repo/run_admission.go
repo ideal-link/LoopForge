@@ -476,7 +476,7 @@ func (r *RunsRepo) ReleaseIdleBorrowedSOPAdmission(runID string, revision int, n
 			return nil
 		}
 		var checkpoint WorkspaceCheckpoint
-		if err := tx.Omit("archive").Where("run_id = ?", runID).Take(&checkpoint).Error; err != nil && err != gorm.ErrRecordNotFound {
+		if err := tx.Omit("archive", "diff_preview").Where("run_id = ?", runID).Take(&checkpoint).Error; err != nil && err != gorm.ErrRecordNotFound {
 			return err
 		}
 		if !sopWorkspaceIdleAt(run, checkpoint, now) {

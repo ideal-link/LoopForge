@@ -3,6 +3,7 @@ package engine
 import (
 	"agentflow/internal/checkpointstore"
 	"agentflow/internal/domain"
+	"agentflow/internal/gitwork"
 	"agentflow/internal/repo"
 	"agentflow/internal/runtime"
 	"context"
@@ -98,6 +99,16 @@ func (e *Engine) saveConversationWorkspace(ctx context.Context, run domain.Run, 
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
+	// Capture the small diff before reclaiming a large workspace. Small
+	// archives are previewed lazily from the exact saved bytes on first use.
+	var preview []byte
+	if !remote && (large || size > runtime.CheckpointPreviewArchiveLimit) {
+		if root, reason := e.LocalRunWorkspace(run); reason == "" {
+			if patch := gitwork.PreviewCheckpoint(ctx, root); patch != nil {
+				preview, _ = json.Marshal(patch)
+			}
+		}
+	}
 	if external && (large || size >= checkpointstore.Threshold) {
 		sum := hex.EncodeToString(digest.Sum(nil))
 		if previous == nil {
@@ -112,9 +123,9 @@ func (e *Engine) saveConversationWorkspace(ctx context.Context, run domain.Run, 
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		return e.repo.PublishExternalCheckpoint(run.ID, token, id, size, sum)
+		return e.repo.PublishExternalCheckpointWithPreview(run.ID, token, id, size, sum, preview)
 	}
-	return e.repo.SaveWorkspaceCheckpointStream(run.ID, token, time.Now().UTC(), workspaceCheckpointContextReader{ctx, file})
+	return e.repo.SaveCheckpointWithPreview(run.ID, token, time.Now().UTC(), workspaceCheckpointContextReader{ctx, file}, preview)
 }
 
 func (e *Engine) reuseWorkspaceCheckpoint(ctx context.Context, runID, token string, previous *repo.WorkspaceCheckpoint) error {

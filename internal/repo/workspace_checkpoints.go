@@ -17,6 +17,7 @@ import (
 )
 
 type WorkspaceCheckpoint struct {
+	DiffPreview    []byte     `gorm:"type:mediumblob" json:"-"`
 	ArchiveID      string     `gorm:"size:64" json:"-"`
 	ArchiveBytes   int64      `json:"-"`
 	ArchiveChunks  int        `json:"-"`
@@ -62,7 +63,7 @@ const workspaceUseTerm = 15 * time.Minute
 
 func (r *RunsRepo) WorkspaceCheckpoint(runID string) (WorkspaceCheckpoint, bool) {
 	var item WorkspaceCheckpoint
-	err := r.DB.Omit("archive").Where("run_id = ?", runID).Take(&item).Error
+	err := r.DB.Omit("archive", "diff_preview").Where("run_id = ?", runID).Take(&item).Error
 	return item, err == nil
 }
 func (r *RunsRepo) WorkspaceCheckpointArchive(runID string) ([]byte, error) {
@@ -143,7 +144,7 @@ func (r *RunsRepo) beginWorkspaceLease(runID string, now time.Time, touch, resto
 			}
 		}
 		var checkpoint WorkspaceCheckpoint
-		if err := tx.Omit("archive").Where("run_id = ?", runID).Take(&checkpoint).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := tx.Omit("archive", "diff_preview").Where("run_id = ?", runID).Take(&checkpoint).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 		// An unfinished outcome on a bound workspace is retried, never assumed.
@@ -179,7 +180,7 @@ func (r *RunsRepo) beginWorkspaceLease(runID string, now time.Time, touch, resto
 		query := tx.Model(&WorkspaceCheckpoint{}).Where("run_id = ?", runID)
 		if touch && !restoring {
 			var current WorkspaceCheckpoint
-			if err := tx.Omit("archive").Where("run_id = ?", runID).Take(&current).Error; err != nil {
+			if err := tx.Omit("archive", "diff_preview").Where("run_id = ?", runID).Take(&current).Error; err != nil {
 				return err
 			}
 			if strings.HasPrefix(current.LeaseToken, workspaceBackgroundSavePrefix) && len(preempted) > 0 {
@@ -206,7 +207,7 @@ func (r *RunsRepo) RenewWorkspaceUse(runID, token string, now time.Time) error {
 			return err
 		}
 		var checkpoint WorkspaceCheckpoint
-		if err := tx.Omit("archive").Where("run_id = ? AND lease_token = ?", runID, token).Take(&checkpoint).Error; err != nil {
+		if err := tx.Omit("archive", "diff_preview").Where("run_id = ? AND lease_token = ?", runID, token).Take(&checkpoint).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrWorkspaceInUse
 			}
@@ -235,7 +236,7 @@ func (r *RunsRepo) finishWorkspaceUse(runID, token string, now, attemptedAt time
 			return err
 		}
 		var item WorkspaceCheckpoint
-		if err := tx.Omit("archive").Where("run_id = ? AND lease_token = ?", runID, token).Take(&item).Error; err != nil {
+		if err := tx.Omit("archive", "diff_preview").Where("run_id = ? AND lease_token = ?", runID, token).Take(&item).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrWorkspaceInUse
 			}
@@ -302,7 +303,7 @@ func (r *RunsRepo) ClaimCheckpointWorkspaceCleanup(runID, token string, revision
 			}
 		}
 		var checkpoint WorkspaceCheckpoint
-		if err = tx.Omit("archive").Where("run_id = ? AND lease_token = ? AND lease_until > ?", runID, token, now).Take(&checkpoint).Error; err != nil {
+		if err = tx.Omit("archive", "diff_preview").Where("run_id = ? AND lease_token = ? AND lease_until > ?", runID, token, now).Take(&checkpoint).Error; err != nil {
 			return err
 		}
 		if checkpoint.SavedAt == nil || checkpoint.SHA256 == "" || checkpoint.Error != "" {
@@ -415,7 +416,7 @@ func (r *RunsRepo) SaveWorkspaceCheckpoint(runID, token string, now time.Time, a
 		if _, err := r.takeRunForUpdate(tx, runID); err != nil {
 			return err
 		}
-		result := tx.Model(&WorkspaceCheckpoint{}).Where("run_id = ? AND lease_token = ? AND lease_until > ?", runID, token, time.Now().UTC()).Updates(map[string]any{"archive": archive, "archive_id": "", "archive_bytes": len(archive), "archive_chunks": 0, "sha256": hex.EncodeToString(sum[:]), "saved_at": now, "error": "", "save_failures": 0, "save_retry_at": nil})
+		result := tx.Model(&WorkspaceCheckpoint{}).Where("run_id = ? AND lease_token = ? AND lease_until > ?", runID, token, time.Now().UTC()).Updates(map[string]any{"diff_preview": nil, "archive": archive, "archive_id": "", "archive_bytes": len(archive), "archive_chunks": 0, "sha256": hex.EncodeToString(sum[:]), "saved_at": now, "error": "", "save_failures": 0, "save_retry_at": nil})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -564,4 +565,16 @@ func (r *RunsRepo) ClaimWorkspaceDeletion(runID, token string, revision, generat
 		}
 		return tx.Model(&runRow{}).Where("id = ?", runID).Update("workspace_cleaned_at", now).Error
 	})
+}
+
+// Fetch the preview only on demand. A concurrent publication must never
+// attach an old preview to a new archive.
+func (r *RunsRepo) WorkspaceCheckpointPreview(id, digest string) ([]byte, error) {
+	var row WorkspaceCheckpoint
+	err := r.DB.Select("diff_preview").Where("run_id=? AND sha256=?", id, digest).Take(&row).Error
+	return row.DiffPreview, err
+}
+
+func (r *RunsRepo) CacheWorkspaceCheckpointPreview(id, digest string, data []byte) error {
+	return r.DB.Model(&WorkspaceCheckpoint{}).Where("run_id=? AND sha256=? AND diff_preview IS NULL", id, digest).UpdateColumn("diff_preview", data).Error
 }
