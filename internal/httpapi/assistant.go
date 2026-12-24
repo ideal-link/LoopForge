@@ -727,13 +727,20 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 					return out, err
 				}
 				var modeEvents assistantModeEventFilter
+				var agyAttempt agyOpenAttempt
+				watchOpen := switches < 6 && agyPlatformTurn(toolSession) && !toolSession.ExecMode.ReadOnly &&
+					!toolSession.agyTools.recovering.Load() && !toolSession.agyTools.reached.Load() &&
+					!toolSession.workspaceStartFailed.Load() && len(mainBotWorkspaceTools(toolSession)) != 0
 				var progressed atomic.Bool
 				relay := func(ev assistantStreamEvent) {
 					if assistantPhaseProgress(ev) {
 						progressed.Store(true)
 					}
+					if watchOpen {
+						agyAttempt.observe(ev)
+					}
 					finished := toolSession.trackDispatch(ev)
-					if streaming && modeEvents.visible(toolSession, ev) {
+					if streaming && modeEvents.visible(toolSession, ev) && !(watchOpen && ev.Kind == "answer" && agyAttempt.missing(toolSession)) {
 						emit("thought", labelRoleSubagent(ev, req.roles))
 						for _, collected := range h.collectRoleDeliverables(ctx, toolSession, ev.ID, finished, req.roles) {
 							emit("thought", collected)
@@ -753,6 +760,18 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 					// session in the old mode. The next phase resumes the journal.
 					assistantDiagnosticsFrom(ctx).platform("cli.handoff_phase_error", "交接已开始，旧阶段异常结束："+err.Error()+"；继续交接", u)
 					err = nil
+				}
+				// Reserve two phases for the fresh catalog and the workspace
+				// handoff. Never retry a command or a gateway refusal here.
+				if watchOpen && agyAttempt.canResume(toolSession, err) && agyAttempt.recover(ctx, toolSession) {
+					assistantDiagnosticsFrom(ctx).platform("mcp.workspace_catalog_recovery", "AGY 工作区调用未到达网关，使用精简工具清单续接一次", u)
+					if err := switchMode(domain.AssistantModePlatform); err != nil {
+						return "", err
+					}
+					resume = true
+					nativeContinuationReady = true
+					prompt = req.language.Text("上次打开工作区的调用未到达平台。现在直接调用 workbench_workspace_open，继续当前工作区用 {}。保留之前的读取结果，不重复任何写入。若仍失败请说明实际错误。", "The workspace call did not reach the gateway. Call workbench_workspace_open now with {} for the current workspace. Keep previous read results. Never repeat writes. Report any remaining error.")
+					continue
 				}
 				if req.workspaceMode && !progressed.Load() && assistantWorkspaceStartupFailed(ctx, err) {
 					toolSession.workspaceStartFailed.Store(true)

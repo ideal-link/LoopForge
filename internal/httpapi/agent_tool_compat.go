@@ -88,7 +88,7 @@ func projectLibraryIntent(s *AgentToolSession) bool {
 	return false
 }
 func focusLibraryCatalog(s *AgentToolSession) bool {
-	if !s.agy || !projectLibraryTurn(s) {
+	if !s.agy || s.agyTools.expanded.Load() || !projectLibraryTurn(s) {
 		return false
 	}
 	msg := strings.ToLower(lastAssistantUserContent(s.turnMessages))

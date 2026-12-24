@@ -26,6 +26,9 @@ func advertisedTool(s *AgentToolSession, tool agentToolDescriptor) agentToolDesc
 	tool.InputSchema = defaultToolSchema(tool.InputSchema)
 	if s.agy {
 		tool.InputSchema = agySchema(tool.InputSchema)
+		if tool.Name == agyOpenTool && tool.Kind == "workspace" {
+			tool.Description = sessionLanguage(s).Text("进入当前会话工作区，读取仓库、编辑文件或执行 Git 前直接传 {}。仅指定其他环境或接管已有运行时填写相应 ID。handoff=true 时只回复「好的。」并结束本阶段。子 Agent 不可用。", "Open the current workspace with {} before accessing code, files or Git. Supply an ID only to change environment or attach a run. End this phase on handoff=true. Main agent only.")
+		}
 	}
 	return tool
 }
@@ -86,6 +89,11 @@ func sessionToolSchema(s *AgentToolSession, catalog []agentToolDescriptor, raw j
 	if draft {
 		result["draftOnly"] = true
 		result["usage"] = lang.Text("仅供草稿使用。通过 submit_assistant_reply 的 drafts 提交，等待用户确认。", "Draft only. Submit through drafts in submit_assistant_reply for confirmation.")
+	}
+	if !draft && agyExpandable(s) {
+		if _, listed := lookupAgentTool(agyToolList(s, catalog), tool.Name); !listed {
+			result["usage"] = lang.Text("此工具未加载。先调用 workbench_load_platform_tools，传 {}，续接后再使用。", "Call workbench_load_platform_tools with {} and resume before using this tool.")
+		}
 	}
 	if tool.Name == "workbench_workspace_open" && !s.ExecMode.ReadOnly {
 		result["usage"] = workspaceEntryHint(s)

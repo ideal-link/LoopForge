@@ -334,9 +334,10 @@ func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolS
 		out = append(out, clarifySourceTools...)
 	}
 	focused := focusLibraryCatalog(session)
+	compact := agyPlatformTurn(session) && !session.agyTools.expanded.Load() && (agyDevelopmentTurn(session) || session.agyTools.recovering.Load())
 	seen := map[string]bool{}
 	for _, server := range session.MCPServers {
-		if focused && !session.SelectedMCPIDs[server.ID] {
+		if (focused || compact) && !session.SelectedMCPIDs[server.ID] {
 			continue
 		}
 		kind := classifyClarifyMCP(server)
@@ -443,6 +444,9 @@ func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolS
 		if !projectLibraryIntent(session) && h.memoryToolOffered(session) {
 			out = append(out, memoryToolDescriptor())
 		}
+	}
+	if agyExpandable(session) {
+		out = append(out, agyExpandDescriptor(session))
 	}
 	// Platform mode offers only the way into the workspace; everything done in
 	// it (files, commands, git, PRs) happens after the handoff.

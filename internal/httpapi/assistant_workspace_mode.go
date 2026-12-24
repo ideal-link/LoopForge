@@ -182,6 +182,12 @@ func (s *AgentToolSession) rotateMode(mode string) error {
 	old := s.Token
 	s.Token = token
 	s.RuntimeMode = mode
+	if s.agy && mode == domain.AssistantModeWorkspace {
+		s.agyTools.recovering.Store(false)
+		if agyDevelopmentTurn(s) {
+			s.agyTools.expanded.Store(true)
+		}
+	}
 	s.pendingMode = ""
 	s.catalog = nil
 	delete(agentToolSessions.sessions, old)

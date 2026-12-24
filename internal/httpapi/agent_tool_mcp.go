@@ -137,6 +137,9 @@ func (h *agentToolGateway) handleRPC(ctx context.Context, session *AgentToolSess
 		return &agentToolRPCResponse{JSONRPC: "2.0", ID: request.ID, Result: map[string]any{"tools": tools}}
 	case "agentflow/nativeApproval":
 		result := h.approveNativeTool(ctx, session, request.Params)
+		if session.agy && !result.Allow {
+			session.agyTools.reached.Store(true)
+		}
 		return &agentToolRPCResponse{JSONRPC: "2.0", ID: request.ID, Result: result}
 	case agentGitCredentialMethod:
 		return &agentToolRPCResponse{JSONRPC: "2.0", ID: request.ID, Result: h.gitCredential(ctx, session, request.Params)}
@@ -182,7 +185,7 @@ func agentToolInstructions(mode AgentToolMode, lang locale.Language) string {
 }
 
 func (h *agentToolGateway) toolList(ctx context.Context, session *AgentToolSession) []map[string]any {
-	catalog := h.buildCatalog(ctx, session)
+	catalog := agyToolList(session, h.buildCatalog(ctx, session))
 	out := make([]map[string]any, 0, len(catalog))
 	for _, tool := range catalog {
 		tool = advertisedTool(session, tool)
@@ -227,6 +230,12 @@ func (h *agentToolGateway) callTool(ctx context.Context, session *AgentToolSessi
 		return nil, err
 	}
 	name := stripAgentToolServerPrefix(params.Name)
+	if session.agy && session.agyTools.recovering.Load() && name != agyOpenTool && name != sessionSchemaName {
+		return nil, errAgentToolForbidden
+	}
+	if session.agy && !agySafeLookup(name) {
+		session.agyTools.reached.Store(true)
+	}
 	diag := session.diagnostics()
 	attemptID := diag.currentAttemptID()
 	diagToolID := diag.toolStart("gateway", "", name, "", attemptID, session.User)
@@ -279,6 +288,9 @@ func (h *agentToolGateway) callTool(ctx context.Context, session *AgentToolSessi
 	if name == sessionSchemaName && session.Mode == AgentToolAssistant {
 		if catalog == nil {
 			catalog = h.buildCatalog(ctx, session)
+			if session.agy && session.agyTools.recovering.Load() {
+				catalog = agyToolList(session, catalog)
+			}
 		}
 		return sessionToolSchema(session, catalog, params.Arguments)
 	}
@@ -425,6 +437,9 @@ func (h *agentToolGateway) callTerminal(session *AgentToolSession, name string, 
 func (h *agentToolGateway) dispatch(ctx context.Context, session *AgentToolSession, tool agentToolDescriptor, args map[string]any) (string, error) {
 	if session.Mode == AgentToolAssistant && session.ExecMode.ReviewWrites {
 		ctx = withAssistantApprovalReviewer(ctx, session.approvalReviewer)
+	}
+	if tool.Kind == "agy-catalog" && tool.Name == agyExpandTool {
+		return h.expandAGYTools(ctx, session, args)
 	}
 	if tool.Kind == "project-checkout" && tool.Name == projectCheckoutTool {
 		return h.checkoutProject(ctx, session, args)
