@@ -277,6 +277,9 @@ func tapdInnerToolAllowed(mode AgentToolMode, name string) bool {
 func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolSession) []agentToolDescriptor {
 	if session != nil && session.RuntimeMode == domain.AssistantModeWorkspace {
 		out := append(workspaceIntegrationCatalog(session), h.knowledgeReferenceCatalog(ctx, session)...)
+		if h.assetReaderAllowed(session) {
+			out = append(out, projectAssetDescriptor())
+		}
 		if h != nil && h.deps != nil && h.repo != nil && session.workspaceRun() != "" && scopedToolRun(h, session) {
 			if !session.ExecMode.ReadOnly && session.User.ID > 0 && session.UserID == session.User.ID {
 				out = append(out, monoSubmitDescriptor())
@@ -410,6 +413,9 @@ func (h *agentToolGateway) buildCatalog(ctx context.Context, session *AgentToolS
 	// assisted 的每项写入在执行入口审查；auto 直接执行。
 	// confirm 模式目录里没有写工具，模型只能提交草稿。
 	if session.Mode == AgentToolAssistant {
+		if h.assetReaderAllowed(session) {
+			out = append(out, projectAssetDescriptor())
+		}
 		if h.canAddProjectEntry(session) {
 			out = append(out, projectLibraryDescriptor())
 		}

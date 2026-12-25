@@ -102,6 +102,7 @@ type Server struct {
 	notifications   *notificationHandlers
 	botInteractions *botInteractionHandlers
 	botIdentities   *botIdentityHandlers
+	assetCenter     *projectAssetHandlers
 	know            *knowledgeHandlers // knowledge.go / knowledge_proxy.go
 	evolution       *evolutionHandlers // evolution.go / evolution_jobs.go
 }
@@ -129,6 +130,8 @@ func NewWithNotificationsAndBackground(ctx context.Context, s *repo.Store, e *en
 	router := newWithNotifications(s, e, syncSvc, basicUser, basicPass, notifications, bg, func(h *assistantHandlers, runs *runsHandlers) {
 		h.startSessionJanitor(ctx)
 		h.startAttachmentSweeper(ctx)
+		h.assetWake = make(chan struct{}, 1)
+		startAssetWorker(ctx, &projectAssetHandlers{deps: h.deps}, h.assetWake)
 	})
 	return router, bg
 }
@@ -194,6 +197,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		schedule:        &scheduleHandlers{deps: d},
 		tokens:          &tokenHandlers{deps: d},
 		syncAPI:         &syncHandlers{deps: d},
+		assetCenter:     &projectAssetHandlers{deps: d},
 		know:            &knowledgeHandlers{deps: d, svc: knowledgeSvc, exec: knowledgeExec, legacy: knowledge.NewLegacyService(s, randomID), activity: &knowledgeActivityLog{}},
 		evolution:       newEvolutionHandlers(d),
 	}
@@ -597,6 +601,8 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	registerEvolutionRoutes(g, api.evolution)
 
 	// --- knowledge connectors (per-user read-only sources) ---
+	g.GET("/api/project-assets/:project", api.assetCenter.serve)
+	g.POST("/api/project-assets/:project", api.assetCenter.serve)
 	g.GET("/api/library/:scope", api.know.library)
 	g.POST("/api/library/:scope", api.know.library)
 	g.GET("/api/knowledge/connector-types", api.know.connectorTypes)

@@ -95,3 +95,31 @@ uses `--apply` every 30 minutes, with a nonblocking lock and a fresh
 manifest check before removal. It refuses duplicate Drive object names
 or a changed database identity. On Drive errors inspect the service
 journal and retry with `systemctl start loopforge-checkpoint-retention.service`.
+
+## Optional large project assets
+
+The asset socket is separate from the checkpoint store. It uses a crypt
+remote over the same dedicated lfdrive account under LoopForge/Assets-v1.
+Only immutable object keys, sizes, offsets and digests cross the Unix socket.
+The host keeps the rclone credentials and crypt password. Back up the
+password securely, along with Drive and the database. Never regenerate it
+for an existing archive. An obscured rclone password is a secret.
+
+From this directory on a host with an existing lfdrive configuration and
+the socket directory mounted in the API container, install as root.
+
+```sh
+umask 077
+test -e /etc/loopforge-drive/asset-password || openssl rand -hex 48 | rclone obscure - > /etc/loopforge-drive/asset-password
+test -s /etc/loopforge-drive/asset-password
+install -m755 asset-bridge /usr/local/libexec/loopforge-asset
+install -m644 loopforge-asset.socket loopforge-asset@.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now loopforge-asset.socket
+```
+
+For each asset copy at least 16 MiB, the worker streams to Drive, reads
+it back to check SHA-256, then updates its row before dropping the local
+copy. Reads support byte ranges. Originals owned by conversations and
+LOOP runs follow their own retention rules. Expired remote copies go to
+Drive trash. Do not disable the socket while cloud rows are in use.

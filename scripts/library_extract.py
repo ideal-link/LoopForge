@@ -16,7 +16,7 @@ if os.getuid() == 0:
     os.setgid(65534)
     os.setuid(65534)
 ext = sys.argv[1]
-data = sys.stdin.buffer.read(10 << 20)
+data = sys.stdin.buffer.read(32 << 20)
 tools = {'.pdf': ['pdftotext', '-layout', '-', '-'], '.doc': ['antiword', '-'],
          '.xls': ['xls2csv'], '.ppt': ['catppt']}
 limit = 1 << 20

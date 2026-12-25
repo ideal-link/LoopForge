@@ -99,6 +99,7 @@ type assistantRequest struct {
 	Messages           []assistantMessage `json:"messages"`
 }
 type assistantHandlers struct {
+	assetWake             chan struct{}
 	runnerControls        *runnerControlHub
 	conversationProcesses runtime.ConversationProcessPool
 	*deps
@@ -1070,6 +1071,12 @@ func (h *assistantHandlers) chat(c *gin.Context) {
 				log.Printf("assistant save session=%s: %v", req.SessionID, saveErr)
 				fail(500, "保存对话失败，请重试")
 				return
+			}
+			if len(reply.Images) > 0 && req.ProjectID != "" {
+				select {
+				case h.assetWake <- struct{}{}:
+				default:
+				}
 			}
 			attributeConversationUsage(h.deps, toolSession, replyModel, stored[len(stored)-1].Usage)
 			if nativeSession != nil && nativeContinuationReady {

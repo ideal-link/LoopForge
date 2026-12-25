@@ -35,7 +35,7 @@ func (h *agentToolGateway) canAddProjectEntry(s *AgentToolSession) bool {
 		return false
 	}
 	p, ok := h.repo.Project(s.ProjectID)
-	return ok && mayEditLibrary(p, s.UserID)
+	return ok && p.ArchivedAt == nil && p.HasWritableMember(s.UserID)
 }
 
 func projectLibraryDescriptor() agentToolDescriptor {
@@ -67,7 +67,7 @@ func (h *agentToolGateway) addProjectEntry(ctx context.Context, s *AgentToolSess
 	if !h.canAddProjectEntry(s) {
 		return "", errAgentToolForbidden
 	}
-	entry := repo.LibraryEntry{Scope: "p:" + s.ProjectID, DocID: randomID(), Version: 1, Title: title, Body: body, Category: category, Editor: s.User.LoginName, Origin: "LoopForge AI", CreatedAt: time.Now().UTC()}
+	entry := repo.LibraryEntry{Scope: "p:" + s.ProjectID, DocID: randomID(), Version: 1, Title: title, Body: body, Category: category, Editor: s.User.LoginName, Origin: "LoopForge AI " + s.ChatSessionID, CreatedAt: time.Now().UTC()}
 	if err := h.repo.AppendLibraryEntry(&entry); err != nil {
 		return "", errors.New("项目条目写入失败，请到知识中心核对")
 	}

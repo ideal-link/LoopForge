@@ -4146,11 +4146,17 @@ async function previewArtifact(run,artifactId,opener){
       const projectId=run.executionContext?.projectId;
       if(!projectId||!window.openLibraryDraft||!state.data.projects?.some(p=>p.id===projectId))return;
       const title=artifactDownloadName(artifact);
-      if(content===undefined&&(!/\.(pdf|docx?|xlsx?|pptx?|png|jpe?g|webp|txt|md|csv|json)$/i.test(title)||artifact.size>10*1024*1024))return;
+      const collection=document.createElement('button');
+      collection.type='button';
+      collection.className='button ghost small';
+      collection.textContent='项目资产';
+      collection.onclick=()=>{$('#artifactModal').close();window.openAssetCollection({projectId,sessionId:run.id})};
+      host.querySelector('[data-download-artifact]').before(collection);
+      if(content===undefined&&(!/\.(pdf|docx?|xlsx?|pptx?|png|jpe?g|webp|txt|md|csv|json)$/i.test(title)||artifact.size>32*1024*1024))return;
       const save=document.createElement('button');
       save.type='button';
       save.className='button ghost small';
-      save.textContent='存入项目';
+      save.textContent='存入知识库';
       host.querySelector('[data-download-artifact]').before(save);
       save.onclick=async()=>{
         save.disabled=true;

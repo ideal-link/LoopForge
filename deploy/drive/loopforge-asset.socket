@@ -1,0 +1,12 @@
+[Unit]
+Description=LoopForge private project asset storage
+
+[Socket]
+ListenStream=/run/loopforge-checkpoints/assets.sock
+SocketMode=0600
+DirectoryMode=0700
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

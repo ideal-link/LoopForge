@@ -26,6 +26,7 @@ before=$(cache_ids)
 tmp=$(mktemp -d)
 trap 'rm -r -- "$tmp"' EXIT
 install -Dm755 "$binary" "$tmp/app/bin/agentflow"
+install -Dm644 "$here/../../scripts/library_extract.py" "$tmp/app/bin/library_extract.py"
 for helper in agentflow-mcp loopforge-account agentflow-{runner,gate-mcp}-{linux,darwin}-{amd64,arm64}; do
     src="$(dirname "$binary")/$helper"
     [[ -s $src ]] || { echo "Missing release helper: $helper" >&2; exit 1; }

@@ -27,7 +27,7 @@ func (h *knowledgeHandlers) library(c *gin.Context) {
 		return
 	}
 	scope := c.Param("scope")
-	edit := false
+	edit, contribute := false, false
 	if scope == "system" {
 		edit = h.repo.IsPlatformAdmin(u.LoginName)
 	} else {
@@ -37,6 +37,7 @@ func (h *knowledgeHandlers) library(c *gin.Context) {
 			return
 		}
 		edit = mayEditLibrary(p, u.ID)
+		contribute = p.ArchivedAt == nil && p.HasWritableMember(u.ID)
 	}
 	if c.Request.Method == "GET" {
 		id := c.Query("id")
@@ -46,12 +47,18 @@ func (h *knowledgeHandlers) library(c *gin.Context) {
 				fail(400, "搜索词过长")
 				return
 			}
-			items, err := h.repo.LibraryList(scope, id, q)
+			var items []repo.LibraryEntry
+			var err error
+			if c.Query("related") == "1" && id == "" && q != "" {
+				items, err = h.repo.RelatedLibraryEntries(scope, q)
+			} else {
+				items, err = h.repo.LibraryList(scope, id, q)
+			}
 			if err != nil {
 				fail(500, "读取知识库失败")
 				return
 			}
-			c.JSON(200, gin.H{"edit": edit, "items": items})
+			c.JSON(200, gin.H{"edit": edit, "contribute": edit || contribute, "items": items})
 			return
 		}
 		v, _ := strconv.Atoi(c.Query("version"))
@@ -78,20 +85,24 @@ func (h *knowledgeHandlers) library(c *gin.Context) {
 		c.JSON(200, d)
 		return
 	}
-	if !edit {
+	if !edit && !contribute {
 		fail(403, "需要项目维护者或系统知识管理员权限")
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 12<<20)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 34<<20)
 	var d repo.LibraryEntry
 	multipart := c.ContentType() == "multipart/form-data"
 	if multipart {
-		if c.Request.ParseMultipartForm(12<<20) != nil || json.Unmarshal([]byte(c.PostForm("entry")), &d) != nil {
+		if c.Request.ParseMultipartForm(34<<20) != nil || json.Unmarshal([]byte(c.PostForm("entry")), &d) != nil {
 			fail(400, "上传失败，请检查文件大小")
 			return
 		}
 	} else if c.ShouldBindJSON(&d) != nil {
 		fail(400, "无效的内容")
+		return
+	}
+	if !edit && (d.DocID != "" || d.Verified || d.Archived || c.Query("archive") != "" || c.Query("restore") != "") {
+		fail(403, "成员可以提交新草稿，由项目负责人核验")
 		return
 	}
 	d.Scope = scope
@@ -154,8 +165,8 @@ func (h *knowledgeHandlers) library(c *gin.Context) {
 			return
 		}
 		defer f.Close()
-		if head.Size <= 0 || head.Size > 10<<20 || utf8.RuneCountInString(head.Filename) > 255 {
-			fail(400, "文件须在 10 MB 以内且非空")
+		if head.Size <= 0 || head.Size > 32<<20 || utf8.RuneCountInString(head.Filename) > 255 {
+			fail(400, "文件须在 32 MB 以内且非空")
 			return
 		}
 		d.Original, err = io.ReadAll(f)

@@ -1,0 +1,15 @@
+[Unit]
+Description=LoopForge encrypted asset transfer
+
+[Service]
+ExecStart=/usr/local/libexec/loopforge-asset
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=60min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/loopforge-drive
+UMask=0077

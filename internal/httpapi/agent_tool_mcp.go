@@ -450,6 +450,9 @@ func (h *agentToolGateway) dispatch(ctx context.Context, session *AgentToolSessi
 		}
 		return h.checkoutProject(ctx, session, args)
 	}
+	if tool.Kind == "project-assets" && tool.Name == projectAssetTool {
+		return h.readProjectAsset(ctx, session, args)
+	}
 	if tool.Kind == "project-library" && tool.Name == projectLibraryTool {
 		return h.addProjectEntry(ctx, session, args)
 	}

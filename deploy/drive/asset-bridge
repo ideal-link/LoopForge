@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""One encrypted asset request per connection. No arbitrary paths or remotes."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+base = Path('/etc/loopforge-drive')
+os.environ.update(RCLONE_CONFIG_LFASSET_TYPE='crypt',
+                  RCLONE_CONFIG_LFASSET_REMOTE='lfdrive:LoopForge/Assets-v1',
+                  RCLONE_CONFIG_LFASSET_PASSWORD=(base/'asset-password').read_text().strip())
+cmd = ['/usr/bin/rclone', '--config', str(base/'rclone.conf'),
+       '--timeout', '90s', '--contimeout', '10s', '--retries', '1',
+       '--drive-use-trash=true', '--drive-chunk-size', '16M']
+
+
+def run(*args, **kw):
+    return subprocess.run(cmd + list(args), check=True, **kw)
+
+
+def handle():
+    line = sys.stdin.buffer.readline(192)
+    match = re.fullmatch(rb'(GET|PUT|DEL) ([0-9a-f]{32}) ([0-9]{1,16}) ([0-9a-f]{64})\n', line)
+    if not match:
+        raise ValueError()
+    op, key, arg, digest = match.groups()
+    target = 'lfasset:' + key.decode()
+    offset = int(arg)
+    if op == b'GET':
+        with subprocess.Popen(cmd + ['cat', target, '--offset', str(offset)], stdout=subprocess.PIPE) as child:
+            first = child.stdout.read(1)
+            if not first:
+                raise ValueError()
+            os.write(1, b'OK\n'+first)
+            while block := child.stdout.read(256 * 1024):
+                sys.stdout.buffer.write(block)
+            sys.stdout.buffer.flush()
+            if child.wait():
+                raise ValueError()
+        return
+    if op == b'PUT':
+        # The caller sends the payload only after the header handshake.
+        os.write(1,b'GO\n')
+        run('rcat', target, '--size', str(offset), stdout=subprocess.DEVNULL)
+        with subprocess.Popen(cmd + ['cat', target], stdout=subprocess.PIPE) as child:
+            check = hashlib.file_digest(child.stdout, 'sha256').hexdigest().encode()
+            if child.wait() or check != digest:
+                raise ValueError()
+    else:
+        result = subprocess.run(cmd + ['deletefile', target], stdout=subprocess.DEVNULL)
+        if result.returncode not in (0, 4):
+            raise ValueError()
+    os.write(1, b'OK\n')
+
+
+if __name__ == '__main__':
+    try:
+        handle()
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print('Asset transfer failed', type(exc).__name__, file=sys.stderr)
+        sys.exit(1)

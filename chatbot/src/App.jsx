@@ -503,6 +503,7 @@ export default function App() {
     [pendingAttachments, setPendingAttachments] = useState([]),
     [imagePreview, setImagePreview] = useState(null),
     [references, setReferences] = useState([]),
+    [assetMention, setAssetMention] = useState(null),
     [issueMention, setIssueMention] = useState(readIssueMention),
     [issueDraft, setIssueDraft] = useState(readIssueMention),
     [mention, setMention] = useState(null),
@@ -920,6 +921,15 @@ export default function App() {
         setDialog({ type: "search" });
         return;
       }
+      if (event.data?.type === "agentflow-chat-asset") {
+        const { projectId, assetId, summarize } = event.data;
+        if (!projectId || !/^[a-f0-9]{32}$/.test(assetId)) return;
+        chat.startProjectDraft(projectId);
+        setIssueDraft(null);
+        setIssueMention(null);
+        setAssetMention({ projectId, assetId, summarize });
+        return;
+      }
       if (event.data?.type !== "agentflow-chat-mention-issue") return;
       const issueId = String(event.data.issueId || "");
       const projectId = String(event.data.projectId || "");
@@ -932,6 +942,14 @@ export default function App() {
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
   }, [chat.startProjectDraft]);
+  useEffect(() => {
+    if (!assetMention || !chat.user || chat.activeId || assetMention.projectId !== chat.projectId || draftReady.current !== draftKey) return;
+    const prompt = "请用 workbench_project_assets 读取已确认的项目资产（id " + assetMention.assetId + "），" +
+      (assetMention.summarize ? "提炼可复用的结论、适用范围和注意事项，注明来源和版本，去除敏感信息，整理成项目知识库草稿。" : "基于这份资料，");
+    const prior = readJSON(draftKey, {}).text || "";
+    setText(prior ? prior + "\n" + prompt : prompt);
+    setAssetMention(null);
+  }, [assetMention, chat.user, chat.activeId, chat.projectId, draftKey]);
   useEffect(() => {
     if (
       !issueMention ||
@@ -2663,7 +2681,10 @@ export default function App() {
                             label="复制回复"
                           />
                           {chat.projectId && !chat.local && !chat.readOnly && !message.failure && window.parent !== window && (
-                            <button type="button" title="将回复整理为项目知识或项目记忆" onClick={() => window.parent.postMessage({ type: "agentflow-library-draft", projectId: chat.projectId, sessionId: chat.session?.id, body: copiedReply(message, chat.generation, chat.live.activity) }, location.origin)}>存入项目</button>
+                            <button type="button" title="将回复整理为项目知识或项目记忆" onClick={() => window.parent.postMessage({ type: "agentflow-library-draft", projectId: chat.projectId, sessionId: chat.session?.id, body: copiedReply(message, chat.generation, chat.live.activity) }, location.origin)}>存入知识库</button>
+                          )}
+                          {chat.projectId && message.attachments?.length > 0 && !chat.local && window.parent !== window && (
+                            <button type="button" onClick={() => window.parent.postMessage({ type:"agentflow-open-assets",projectId:chat.projectId,sessionId:chat.session?.id },location.origin)}>查看项目资产</button>
                           )}
                           <MessageInfo message={message} sessionExecutor={chat.session?.executor} />
                           {!chat.local && !chat.readOnly && message.generationId && !message.failure ? <GenerationDiagnostics sessionId={chat.session.id} generationId={message.generationId} compact /> : null}

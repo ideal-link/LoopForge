@@ -114,7 +114,7 @@ func (r *ProjectsRepo) ProjectLibraryContext(project string, user int64, query s
 		Excerpt                        string
 	}
 	var hits []hit
-	words := libraryWords(query)
+	words := relatedWords(query)
 	for rows.Next() {
 		var d LibraryEntry
 		if r.DB.ScanRows(rows, &d) != nil {
@@ -148,9 +148,9 @@ func (r *ProjectsRepo) ProjectLibraryContext(project string, user int64, query s
 		return ""
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
-	// Reserve one of the five excerpts for verified project memory even
+	// Reserve one of the eight excerpts for verified project memory even
 	// if broadly matching articles would otherwise displace every memory.
-	selected := hits[:min(len(hits), 5)]
+	selected := hits[:min(len(hits), 8)]
 	for i, h := range hits {
 		if h.Library == "project" {
 			if i >= len(selected) {
