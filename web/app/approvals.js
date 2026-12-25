@@ -988,6 +988,7 @@ async function refreshQuestionInbox(){
     const {reviews}=await api('/api/assistant/question-gate',{silent:true});
     if(state.currentUser?.id!==uid)return [];
     if(ticket!==state.questionTicket)return state.questionInbox?.user===uid?state.questionInbox.rows:[];
+    if(!Array.isArray(reviews))return prior;
     state.questionInbox={user:uid,rows:reviews};
     updateApprovalBadge();
     if(reviews.some(row=>!prior.some(p=>p.id===row.id))&&state.currentView!=='approvals')
