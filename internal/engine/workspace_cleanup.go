@@ -209,6 +209,14 @@ func (e *Engine) cleanupWorkspace(run domain.Run, now time.Time) {
 				log.Printf("remove dependency cache for %s: %v", run.ID, err)
 			}
 		}
+		if run.IsWorkspace() && domain.TerminalRunStatus(run.Status) && run.ExecutionContext.IssueID != "" &&
+			(e.WorkspaceActive == nil || !e.WorkspaceActive(run)) {
+			if removed, err := e.repo.RetireDeletedChatCheckpoint(run.ID, now); err != nil {
+				log.Printf("retire deleted chat checkpoint run=%s: %v", run.ID, err)
+			} else if removed {
+				log.Printf("retired deleted chat checkpoint run=%s", run.ID)
+			}
+		}
 		e.releaseCleanedRunAdmission(run, "")
 		return
 	}

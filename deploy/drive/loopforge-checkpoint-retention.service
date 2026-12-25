@@ -1,0 +1,19 @@
+[Unit]
+Description=Reconcile LoopForge encrypted checkpoints with the live database
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+Environment=CHECKPOINT_MYSQL=loopforge-mysql-1
+ExecStart=/usr/bin/python3 -B /usr/local/libexec/loopforge-checkpoint-retention --apply
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=60min
+StateDirectory=loopforge-checkpoint-retention
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/loopforge/checkpoints /etc/loopforge-drive
+UMask=0077

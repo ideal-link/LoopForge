@@ -264,6 +264,11 @@ func checkpointEntryHeader(base *os.Root, path string, info fs.FileInfo) (*tar.H
 	if err != nil {
 		return nil, err
 	}
+	// Restore does not preserve timestamps. Excluding them keeps identical
+	// checkouts byte-stable across a restore and later idle save.
+	header.ModTime = time.Time{}
+	header.AccessTime = time.Time{}
+	header.ChangeTime = time.Time{}
 	header.Name = filepath.ToSlash(path)
 	header.Uid = 0
 	header.Gid = 0

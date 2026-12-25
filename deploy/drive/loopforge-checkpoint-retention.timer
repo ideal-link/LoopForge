@@ -1,0 +1,11 @@
+[Unit]
+Description=Retire unused LoopForge checkpoints and mirror current large workspaces
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=30min
+AccuracySec=30s
+Unit=loopforge-checkpoint-retention.service
+
+[Install]
+WantedBy=timers.target

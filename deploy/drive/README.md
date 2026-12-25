@@ -47,3 +47,51 @@ Local platform workspaces use the bridge from 128 MiB compressed or above the le
 After upload the platform downloads and verifies the plaintext SHA-256 and length. Only the current workspace lease can publish the new manifest. A failed transfer leaves the previous manifest and checkout available. The usual idle cleanup still applies after a verified save. A DB manifest with `archive_id` starting with `ext1-` and zero chunks points to `<archive_id>.age`. Restore checks the digest and unpacks into a temporary directory before making the files visible. Keep the bridge enabled as long as any external manifests exist. Older releases cannot restore those manifests.
 
 Cloud files are independent archives. Superseded versions, interrupted uploads and deleted tasks can leave unreferenced objects. Account for any historical database backups and active transfers before retiring old versions. Recovery requires the corresponding database manifest and age identity. Test restoration to an empty directory before freeing any original files.
+
+## Local checkpoint retention and bounded Drive backup
+
+The platform retires a delivered conversation's snapshot after the owner
+session is gone, the workspace run is terminal and reclaimed, and the
+database has no remaining session, task, child LOOP or active lease.
+The issue, run history and delivered artifacts remain. A normal deleted
+workspace loses its manifest and chunks in the run deletion transaction.
+Archive headers omit timestamps so a restore alone does not force a new
+version.
+
+On a single local-only checkpoint host with MySQL and an existing
+`lfdrive:LoopForge/Checkpoints-v1` remote, run the independent host timer.
+It copies only encrypted external objects. Chat startup, saving, and
+restoring never wait for Drive. The timer keeps the latest external
+snapshot per workspace, verifies new Drive copies, and moves superseded
+copies to Drive trash. Disappearing tracked checkpoint rows allow
+collection on the next sweep. Replaced local objects and unknown orphan
+objects get 24 hours from first observed absence. Only exact ext1 object
+names are managed. Other backup and artifact directories are excluded.
+
+Before a database backup that depends on external files, retain the encrypted
+objects separately or list the needed archive IDs (one per line, no suffix)
+in `/etc/loopforge-drive/checkpoint-pins` until the backup expires.
+Protect the host index at `/var/lib/loopforge-checkpoint-retention`. Stop
+the timer during database restore or backend migration. Check the full
+manifest before rebuilding the index if the database identity changes.
+
+Verify the MySQL container name, rclone config and dedicated folder before
+installing. With the socket in local-only mode, use the following from
+`deploy/drive` as root.
+
+```sh
+python3 -B test_checkpoint_retention.py
+install -m755 checkpoint_retention.py /usr/local/libexec/loopforge-checkpoint-retention
+install -m644 loopforge-checkpoint-retention.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+export CHECKPOINT_MYSQL=loopforge-mysql-1
+/usr/local/libexec/loopforge-checkpoint-retention --index-only
+/usr/local/libexec/loopforge-checkpoint-retention
+systemctl enable --now loopforge-checkpoint-retention.timer
+```
+
+Without arguments the command previews the reconciliation. The service
+uses `--apply` every 30 minutes, with a nonblocking lock and a fresh
+manifest check before removal. It refuses duplicate Drive object names
+or a changed database identity. On Drive errors inspect the service
+journal and retry with `systemctl start loopforge-checkpoint-retention.service`.

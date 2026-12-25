@@ -984,17 +984,21 @@ func (r *AssistantRepo) SetAssistantSessionKnowledge(userID int64, id string, re
 // ConversationWorkspaceBusy checks durable references outside the deleting
 // session. Inspect binding fields only: a pasted run ID is not a binding.
 func (r *AssistantRepo) ConversationWorkspaceBusy(runID, exceptSession string) (bool, error) {
+	return conversationWorkspaceBusy(r.DB, runID, exceptSession, time.Now().UTC())
+}
+
+func conversationWorkspaceBusy(tx *gorm.DB, runID, exceptSession string, now time.Time) (bool, error) {
 	var n int64
 	quoted, err := json.Marshal(runID)
 	if err != nil {
 		return true, err
 	}
 	for _, q := range []*gorm.DB{
-		r.DB.Table("assistant_sessions").Where("id <> ?", exceptSession).Where(
+		tx.Table("assistant_sessions").Where("id <> ?", exceptSession).Where(
 			"(json_extract(payload, '$.workspaceRunId') = ? OR json_extract(payload, '$.runId') = ? OR instr(json_extract(payload, '$.ownWorkspaceRunIds'), ?) > 0)", runID, runID, string(quoted)),
-		r.DB.Table("assistant_generations").Where("workspace_run_id = ? AND status = ?", runID, "running"),
-		r.DB.Table("tasks").Where("run_id = ?", runID),
-		r.DB.Table("run_workspace_checkpoints").Where("run_id = ? AND lease_until > ?", runID, time.Now().UTC()),
+		tx.Table("assistant_generations").Where("workspace_run_id = ? AND status = ?", runID, "running"),
+		tx.Table("tasks").Where("run_id = ?", runID),
+		tx.Table("run_workspace_checkpoints").Where("run_id = ? AND lease_until > ?", runID, now),
 	} {
 		if err := q.Count(&n).Error; err != nil {
 			return true, err
