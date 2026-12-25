@@ -91,6 +91,9 @@ func (m *Manager) open(ctx context.Context, id, dir string, profile domain.Sandb
 	if profile.Driver, err = domain.ResolveSandboxDriver(profile.Driver, goruntime.GOOS); err != nil {
 		return fail(err)
 	}
+	if len(requirements.Scoped) > 0 && (profile.Driver != domain.SandboxDriverDocker || profile.Privileged) {
+		return fail(fmt.Errorf("受限仓库需要非特权 Docker 沙箱"))
+	}
 	workspace := filepath.Join(m.root, dir)
 	if wipe {
 		if err := RemoveWorkspaceTree(workspace); err != nil {

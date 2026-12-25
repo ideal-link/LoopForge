@@ -47,6 +47,9 @@ func (e *Engine) acquireConversationEnvironment(ctx context.Context, run domain.
 	if latest, ok := e.repo.RunState(run.ID); ok {
 		run = latest
 	}
+	if err := e.repo.CheckRunScope(run); err != nil {
+		return nil, err
+	}
 	if e.foreignWorkspaceBind(run) || e.defaultExecutionRunner(run) != "" {
 		return nil, fmt.Errorf("工作区属于其他执行实例")
 	}
@@ -71,6 +74,7 @@ func (e *Engine) acquireConversationEnvironment(ctx context.Context, run domain.
 	}
 	credentials := e.resolveRunCredentials(run)
 	ctx = runtime.WithPrivilegedSandboxSetting(ctx, e.repo.PlatformRunnerPrivilegedSandbox)
+	requirements.Scoped = run.ScopedRepositories()
 	sb, err := e.sandboxes.AcquireRunIn(ctx, run.ID, workspaceRunID(run), profile, requirements, credentials, resources)
 	if err != nil {
 		return nil, err
@@ -387,6 +391,9 @@ func (e *Engine) HandleWorkspaceTerminal(ctx context.Context, id string, pool *r
 // WorkspaceTerminalGitCredentials resolves the opening user's credentials before
 // acquiring an editor transaction on the run.
 func (e *Engine) WorkspaceTerminalGitCredentials(ctx context.Context, run domain.Run, actorID int64) runtime.TerminalGitCredentials {
+	if len(run.ScopedRepositories()) > 0 || e.repo.CheckRunScope(run) != nil {
+		return runtime.TerminalGitCredentials{}
+	}
 	if actorID <= 0 {
 		return runtime.TerminalGitCredentials{}
 	}

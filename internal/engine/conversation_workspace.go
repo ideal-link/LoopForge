@@ -151,6 +151,9 @@ func (e *Engine) MaterializeConversationWorkspace(ctx context.Context, id string
 	if !ok {
 		return fmt.Errorf("运行不存在")
 	}
+	if err := e.repo.CheckRunScope(run); err != nil {
+		return err
+	}
 	if !run.IsWorkspace() || sharesWorkspace(run) || !run.WorkspaceCleanedAt.IsZero() || e.foreignWorkspaceBind(run) {
 		return nil
 	}
@@ -187,7 +190,7 @@ func (e *Engine) MaterializeConversationWorkspace(ctx context.Context, id string
 	defer env.nodeMu.Unlock()
 	// Same checkout as a LOOP node: the responsible user's Git Token, the
 	// frozen base branch, and a fresh work branch.
-	credentials := env.credentialSnapshot()
+	credentials := e.checkoutCredentials(ctx, run, env.credentialSnapshot())
 	ctx = e.withPreparationProgress(ctx, run.ID)
 	ctx = withRunGitCredentials(ctx, credentials)
 	ctx = gitwork.WithSSHKeys(e.withSSHKnownHosts(ctx), credentials.GitSSHKeys)

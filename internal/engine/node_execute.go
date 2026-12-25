@@ -771,7 +771,9 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		stagingCheckout = !current.UsesConversationWorkspace() && !runner.SupportsIntegrate()
 	}
 	checkoutCtx := runtime.WithRepositoryCacheIn(ctx, sb.Unwrap())
-	if current.UsesConversationWorkspace() {
+	if len(current.ScopedRepositories()) > 0 {
+		checkoutCtx = withRunGitCredentials(checkoutCtx, e.checkoutCredentials(ctx, current, gitCredentials))
+	} else if current.UsesConversationWorkspace() {
 		checkoutCtx = runtime.WithSandboxGit(ctx, sb.Unwrap(), gitCredentials)
 	}
 	repositoryFallback := ""
@@ -779,7 +781,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		if !stagingCheckout {
 			return nil
 		}
-		if err := prepareRepositories(checkoutCtx, sb.Workspace(), current.RepositoryContexts(), current.UsesConversationWorkspace()); err != nil {
+		if err := prepareRepositories(checkoutCtx, sb.Workspace(), current.RepositoryContexts(), current.UsesConversationWorkspace() && len(current.ScopedRepositories()) == 0); err != nil {
 			return explainGitAuthFailure(fmt.Errorf("repository checkout: %w", err), strings.TrimSpace(gitTok) != "" || len(gitCredentials.GitHTTPCredentials) > 0)
 		}
 		for _, rc := range current.RepositoryContexts() {
@@ -787,7 +789,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		}
 		return nil
 	}); err != nil {
-		if ctx.Err() != nil || errors.Is(err, gitwork.ErrWorkBranchExists) || !firstRepositoryAgent(wf, node) {
+		if len(current.ScopedRepositories()) > 0 || ctx.Err() != nil || errors.Is(err, gitwork.ErrWorkBranchExists) || !firstRepositoryAgent(wf, node) {
 			failNode(err, nodeRejects(node))
 			return
 		}

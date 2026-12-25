@@ -126,6 +126,16 @@ function openRepoDrawer(repoId=''){
   f.elements.name.value=repo?.name||'';
   f.elements.defaultBranch.value=repo?.defaultBranch||'main';
   f.elements.integrateBranch.value=repo?.integrateBranch||'';
+  if(f.elements.monoEnabled){
+    const m=repo?.monorepo,enabled=f.elements.monoEnabled;
+    enabled.checked=!!m;
+    f.elements.monoRoot.value=m?.root||'';
+    f.elements.monoWrite.value=(m?.write||[]).join('\n');
+    f.elements.monoWatch.value=(m?.watch||[]).join('\n');
+    f.elements.monoPrefix.value=m?.prefix||'';
+    const sync=()=>{f.querySelector('#monoFields').hidden=!enabled.checked;f.elements.monoRoot.required=enabled.checked;f.elements.integrateBranch.disabled=enabled.checked;f.querySelector('#repoStandardNaming').hidden=enabled.checked};
+    enabled.onchange=sync;sync();
+  }
   const sandbox=f.elements.preferredSandboxId;
   const available=(state.data.sandboxes||[]).filter(profile=>(profile.shared||profile.projectId===projectId)&&!profile.privileged&&['docker','native','seatbelt','bwrap'].includes(profile.driver));
   const preferred=repo?.preferredSandboxId||'';
@@ -162,10 +172,15 @@ function closeRepoDrawer(opt){
 function repoDrawerPayload(f,info){
   const existing=(state.data.repositories||[]).find(r=>r.id===repoDrawerState.repoId)||{};
   const payload={...existing,id:existing.id||undefined,projectId:repoDrawerState.projectId,provider:info.provider||'gongfeng',name:f.elements.name.value.trim()||info.name,gongfengProjectId:info.project,webUrl:info.webUrl,cloneUrl:info.cloneUrl,defaultBranch:f.elements.defaultBranch.value.trim()||'main',integrateBranch:f.elements.integrateBranch.value.trim(),localPath:f.elements.localPath.value.trim(),repoUrl:f.elements.repoUrl.value.trim()};
+  if(f.elements.monoEnabled){
+    const paths=field=>field.value.split(/[\n,，]/).map(x=>x.trim()).filter(Boolean);
+    payload.monorepo=f.elements.monoEnabled.checked?{root:f.elements.monoRoot.value.trim(),write:paths(f.elements.monoWrite),watch:paths(f.elements.monoWatch),prefix:f.elements.monoPrefix.value.trim()}:null;
+    if(payload.monorepo)payload.integrateBranch='';
+  }
   const preferred=f.elements.preferredSandboxId?.value;
   if(preferred!=null&&preferred!==(existing.preferredSandboxId||''))payload.preferredSandboxId=preferred;
   else delete payload.preferredSandboxId;
-  payload.workBranchNaming=repoBranchNamingPayload(f);
+  payload.workBranchNaming=payload.monorepo?{mode:'prefix',prefix:'feature/'}:repoBranchNamingPayload(f);
   if(['ssh','http','https'].includes(info.provider)){payload.gongfengProjectId='';payload.webUrl=f.elements.webUrl.value.trim()}
   delete payload.gitToken;if(!payload.id)delete payload.id;
   return payload;
@@ -187,7 +202,7 @@ async function saveRepoDrawer(e){
   const projectId=repoDrawerState.projectId,project=(state.data.projects||[]).find(p=>p.id===projectId);
   if(!project)return toast('请先保存项目','warn');
   const makeDefault=$('#repoDrawerDefault').classList.contains('on'),payload=repoDrawerPayload(f,info),editing=!!payload.id;
-  if(payload.workBranchNaming.mode==='prefix'&&f.elements.workBranchPrefix.value==='custom'&&!payload.workBranchNaming.prefix){
+  if(!payload.monorepo&&payload.workBranchNaming.mode==='prefix'&&f.elements.workBranchPrefix.value==='custom'&&!payload.workBranchNaming.prefix){
     f.elements.workBranchCustomPrefix.focus();
     return toast('请输入自定义前缀，或选择无前缀','warn');
   }

@@ -29,6 +29,15 @@ func (e *Engine) PushConversationWorkspace(ctx context.Context, runID string, re
 	if !ok {
 		return nil, fmt.Errorf("运行不存在")
 	}
+	if err := e.repo.CheckRunScope(run); err != nil {
+		return nil, err
+	}
+	if len(run.ScopedRepositories()) > 0 {
+		p, ok := e.repo.Project(run.ExecutionContext.ProjectID)
+		if !ok || p.ArchivedAt != nil || !p.HasWritableMember(requesterID) || sharedTarget != "" || e.defaultExecutionRunner(run) != "" {
+			return nil, errors.New("受限工作区只允许可写成员推送本项目的工作分支")
+		}
+	}
 	if WorkspaceRunID(run) != run.ID {
 		return nil, fmt.Errorf("子 LOOP 共享父任务工作区，请从父任务提交")
 	}
@@ -69,7 +78,7 @@ func (e *Engine) PushConversationWorkspace(ctx context.Context, runID string, re
 	for _, rc := range repositories {
 		ctx := withRepositoryGit(ctx, rc)
 		dir := repositoryWorkspacePath(root, rc)
-		if !gitwork.HasWork(ctx, dir, repositoryBaseBranch(rc)) {
+		if rc.Monorepo == nil && !gitwork.HasWork(ctx, dir, repositoryBaseBranch(rc)) {
 			continue
 		}
 		if err := gitwork.RequireOnWorkBranch(ctx, dir, rc.WorkBranch); err != nil {
@@ -84,7 +93,9 @@ func (e *Engine) PushConversationWorkspace(ctx context.Context, runID string, re
 		ensureGitIdentity(ctx, dir)
 		var head string
 		var err error
-		if rc.RequireExistingWorkBranch {
+		if rc.Monorepo != nil {
+			head, err = gitwork.PushScoped(ctx, dir, rc, message)
+		} else if rc.RequireExistingWorkBranch {
 			head, err = gitwork.PushExistingWorkBranch(ctx, dir, rc.WorkBranch, message)
 		} else {
 			head, err = gitwork.PushWorkBranch(ctx, dir, rc.WorkBranch, message)

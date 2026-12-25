@@ -157,6 +157,9 @@ func applyPromptPlaceholders(st *repo.Store, wf domain.WorkflowDefinition, node 
 // promptRepositoryLine renders the {{repository}} placeholder value for the
 // run's primary repository.
 func promptRepositoryLine(run domain.Run) string {
+	if len(run.ScopedRepositories()) > 0 {
+		return "受限工作区，平台负责检出和提交，请勿直接操作 Git。" + run.ScopePrompt()
+	}
 	lang := locale.Language(run.ExecutionContext.Language)
 	if run.Repository.RepositoryID == "" {
 		return lang.Text("未绑定代码仓库", "No repository is bound")

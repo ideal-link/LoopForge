@@ -118,7 +118,7 @@ func PushExistingWorkBranch(ctx context.Context, workspace, branch, message stri
 	return pushWorkBranch(ctx, workspace, branch, message, true)
 }
 
-func pushWorkBranch(ctx context.Context, workspace, branch, message string, requireExisting bool) (string, error) {
+func pushWorkBranch(ctx context.Context, workspace, branch, message string, requireExisting bool, scoped ...bool) (string, error) {
 	branch = strings.TrimSpace(branch)
 	if !onWorkBranch(ctx, workspace, branch) {
 		// A merge/rebase in progress is left for its repair node, just as
@@ -133,8 +133,10 @@ func pushWorkBranch(ctx context.Context, workspace, branch, message string, requ
 			return "", err
 		}
 	}
-	if err := stageChanges(ctx, workspace); err != nil {
-		return "", err
+	if len(scoped) == 0 {
+		if err := stageChanges(ctx, workspace); err != nil {
+			return "", err
+		}
 	}
 	if _, err := RunOfflineWorkspaceGit(ctx, workspace, "diff", "--cached", "--quiet"); err != nil {
 		var exitErr *exec.ExitError

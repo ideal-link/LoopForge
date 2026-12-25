@@ -140,6 +140,10 @@ func sandboxResourcesFromSnapshot(snapshot *domain.RunnerSandboxSpec) runtime.Sa
 }
 
 func (e *Engine) acquireRunEnvironment(ctx context.Context, run domain.Run, profile domain.SandboxProfile, requirements runtime.SandboxRequirements, onWorkspaceBusy ...func()) (*runEnvironment, bool, error) {
+	if err := e.repo.CheckRunScope(run); err != nil {
+		return nil, false, err
+	}
+	requirements.Scoped = run.ScopedRepositories()
 	if profile.Driver == domain.SandboxDriverDocker && localCodexForRun(e.repo, run.ExecutionContext).SupportsProvider("codex") {
 		requirements.RunnerLoginRelay = true
 	}
@@ -256,7 +260,7 @@ func (e *Engine) resolveRunCredentials(run domain.Run) runtime.RunCredentials {
 	}
 	// Replay only receives the model credentials required to produce output.
 	// Do not resolve deployment extras, Git credentials or project/personal MCPs.
-	if run.ExecutionContext.IsEvolutionReplay() {
+	if run.ExecutionContext.IsEvolutionReplay() || len(run.ScopedRepositories()) > 0 {
 		return credentials
 	}
 	credentials.GitHTTPCredentials = e.repo.GitHTTPCredentialSecrets(context.Background(), userID)

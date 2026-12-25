@@ -35,6 +35,11 @@ type gitCredentialResult struct {
 // to a workspace turn that is still running. It answers empty instead of an
 // error so a helper never blocks Git on a host the platform does not serve.
 func (h *agentToolGateway) gitCredential(ctx context.Context, s *AgentToolSession, raw json.RawMessage) gitCredentialResult {
+	if h != nil && h.deps != nil && h.repo != nil && s != nil && s.ProjectID != "" {
+		if scoped, err := h.repo.ScopedRepositories(s.ProjectID); err != nil || len(scoped) > 0 {
+			return gitCredentialResult{}
+		}
+	}
 	var req struct {
 		Protocol string `json:"protocol"`
 		Host     string `json:"host"`

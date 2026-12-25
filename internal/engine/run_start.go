@@ -185,6 +185,10 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 		}
 	}
 	autoAssign := e.selectSOPExecutionTarget(&executionContext, !workspace)
+	repositories, err = e.scopeRepositories(executionContext, repositories)
+	if err != nil {
+		return domain.Run{}, err
+	}
 	if len(wf.ProjectCredentialIDs) > 0 {
 		if _, err := e.ResolveRunProjectCredentialEnv(context.Background(), domain.Run{WorkflowSnapshot: wf, ExecutionContext: executionContext}); err != nil {
 			return domain.Run{}, err
@@ -208,6 +212,9 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 	}
 	if err != nil {
 		return domain.Run{}, err
+	}
+	if len(repositories) > 0 && repositories[0].Monorepo != nil && (profile.Driver != domain.SandboxDriverDocker || profile.Privileged) {
+		return domain.Run{}, fmt.Errorf("目录限制只支持非特权 Docker 沙箱")
 	}
 	sandbox, err := resolveSandbox(profile)
 	if err != nil {

@@ -109,6 +109,9 @@ func (h *runsHandlers) workspaceWrite(c *gin.Context) {
 		defer release()
 	}
 	err := h.withWorkspaceWriter(c, run.ID, user, func(locked domain.Run) error {
+		if err := locked.CheckWorkspaceEdit(req.Path); err != nil {
+			return err
+		}
 		if runnerID != "" {
 			if h.runnerControls == nil {
 				return fmt.Errorf("执行端未连接")

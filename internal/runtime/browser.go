@@ -282,6 +282,11 @@ func (s *dockerSandbox) ensureBrowser(ctx context.Context, runID string, sink Ev
 			"--network", "container:" + s.name, "--cap-drop=ALL", "--security-opt", "no-new-privileges",
 			"--shm-size", "512m", "-v", s.workspace + ":/workspace", "-w", "/workspace",
 			"-e", "AGENTFLOW_BROWSER_OUTPUT=/workspace/.agentflow/browser", "-e", "AGENTFLOW_BROWSER_SCALE=" + BrowserDeviceScale(), image}
+		binds, err := scopeBinds(s.workspace, "/workspace", s.requirements.Scoped)
+		if err != nil {
+			return domain.MCPServerDefinition{}, err
+		}
+		args = append(append([]string{"run"}, binds...), args[1:]...)
 		cmd := exec.CommandContext(ctx, "docker", args...)
 		id, err := cmd.Output()
 		if err != nil {

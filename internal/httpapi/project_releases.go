@@ -155,6 +155,9 @@ func (h *releaseHandlers) releases(c *gin.Context) {
 			releaseFailure(c, 503, "托管服务不可用")
 			return
 		}
+		if r.Monorepo != nil {
+			in.Settings.Root = r.Monorepo.Root
+		}
 		in.Settings.Slug = slug
 		in.Settings.URL = ""
 	}

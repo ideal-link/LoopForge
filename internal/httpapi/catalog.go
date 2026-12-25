@@ -93,9 +93,10 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 	}
 	var body struct {
 		domain.Repository
-		RepoURL            string  `json:"repoUrl"`
-		URL                string  `json:"url"`
-		PreferredSandboxID *string `json:"preferredSandboxId"`
+		Scope              json.RawMessage `json:"monorepo"`
+		RepoURL            string          `json:"repoUrl"`
+		URL                string          `json:"url"`
+		PreferredSandboxID *string         `json:"preferredSandboxId"`
 	}
 	if !decode(c, &body) {
 		return
@@ -113,6 +114,13 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 	v.CloneURL = strings.TrimSpace(v.CloneURL)
 	v.IntegrateBranch = domain.NormalizeIntegrateBranch(v.IntegrateBranch)
 	existing, exists := h.repo.Repository(v.ID)
+	// An older client editing the repository name must not remove its policy.
+	if body.Scope == nil {
+		v.Monorepo = existing.Monorepo
+	} else if err := json.Unmarshal(body.Scope, &v.Monorepo); err != nil {
+		releaseFailure(c, 400, "目录配置无效")
+		return
+	}
 	if exists && !h.canManageProjectRepositories(c, existing.ProjectID) {
 		return
 	}
@@ -342,6 +350,22 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 }
 
 func (h *catalogHandlers) saveRepository(c *gin.Context, v domain.Repository) {
+	if v.Monorepo != nil {
+		if githubSlug(v) == "" || !strings.HasPrefix(v.CloneURL, "https://github.com/") || v.LocalPath != "" {
+			releaseFailure(c, 400, "受限仓库请使用 GitHub HTTPS 地址并清空本地路径")
+			return
+		}
+		if err := v.Monorepo.Normalize(v.ProjectID); err != nil {
+			releaseFailure(c, 400, err.Error())
+			return
+		}
+		for _, other := range h.repo.Repositories() {
+			if other.ID != v.ID && other.Monorepo != nil && githubSlug(other) == githubSlug(v) && (strings.HasPrefix(other.Monorepo.Prefix, v.Monorepo.Prefix) || strings.HasPrefix(v.Monorepo.Prefix, other.Monorepo.Prefix)) {
+				releaseFailure(c, 409, "该仓库已有相同或重叠的工作分支前缀，请更换")
+				return
+			}
+		}
+	}
 	if _, ok := h.repo.Project(v.ProjectID); !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "project not found"})
 		return

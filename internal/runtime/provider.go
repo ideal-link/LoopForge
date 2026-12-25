@@ -10,6 +10,7 @@ import (
 // SandboxRequirements describes the host state and runtime features a provider
 // needs before a Run sandbox is created.
 type SandboxRequirements struct {
+	Scoped []domain.RepositoryContext `json:"-"`
 	// ConversationRoot is the private, persistent native CLI state directory.
 	ConversationRoot string
 	CLIStates        []CLIStateRequirement

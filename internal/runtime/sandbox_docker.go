@@ -327,6 +327,11 @@ func (s *dockerSandbox) execNetworkIsolated(ctx context.Context, command Command
 	}
 	gateName := dockerGateContainerName(s.id)
 	args := dockerNetworkIsolatedRunArgs(gateName, workspace, image, s.profile, s.limits, skipStorage, userSpec, command)
+	binds, err := scopeBinds(workspace, "/workspace", s.requirements.Scoped)
+	if err != nil {
+		return "", err
+	}
+	args = append(append([]string{"run"}, binds...), args[1:]...)
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Stdin = command.Stdin
 	out, runErr := runCommand(cmd, sink, command)
@@ -957,7 +962,7 @@ func (s *dockerSandbox) start(ctx context.Context, mode dockerStartMode) error {
 	if err != nil {
 		return err
 	}
-	recreate := mode == dockerStartRecreate
+	recreate := mode == dockerStartRecreate || len(s.requirements.Scoped) > 0 && !s.started
 	// mustRecreate covers changes the existing container cannot be kept
 	// through: an explicit recreate, a different privilege boundary, resource
 	// limits it does not enforce or the legacy mount layout.
@@ -1045,6 +1050,11 @@ func (s *dockerSandbox) start(ctx context.Context, mode dockerStartMode) error {
 		args = append(args, "--cap-drop=ALL", "--security-opt", "no-new-privileges")
 	}
 	args = append(args, "-v", workspace+":/workspace")
+	binds, err := scopeBinds(workspace, "/workspace", s.requirements.Scoped)
+	if err != nil {
+		return err
+	}
+	args = append(args, binds...)
 	if err := ensureDockerGitToolsDirectory(gitTools); err != nil {
 		dropEphemeralDockerImage(built)
 		return err
@@ -1094,6 +1104,11 @@ func (s *dockerSandbox) start(ctx context.Context, mode dockerStartMode) error {
 	}
 	if root := s.requirements.ConversationRoot; root != "" {
 		args = append(args, "-v", root+":"+root+":ro", "-v", filepath.Join(root, "home")+":"+filepath.Join(root, "home"), "-v", workspace+":"+filepath.Join(root, "ws"))
+		aliases, err := scopeBinds(workspace, filepath.Join(root, "ws"), s.requirements.Scoped)
+		if err != nil {
+			return err
+		}
+		args = append(args, aliases...)
 		guards, err := conversationGuardMounts(root)
 		if err != nil {
 			return err

@@ -178,22 +178,23 @@ func deploy(r *http.Request, slot, id string) error {
 	if err := unpack(src, http.MaxBytesReader(nil, r.Body, 96<<20)); err != nil {
 		return err
 	}
-	if err := prepareLock(ctx, filepath.Join(src, root), packages); err != nil {
+	manager, err := buildPlan(ctx, src, root, packages, q.Get("mono") == "1")
+	if err != nil {
 		return err
 	}
 	if exec.CommandContext(ctx, "chown", "-R", "1000:1000", src).Run() != nil {
 		return errors.New("设置构建权限失败")
 	}
 	common := []string{"run", "--pull=never", "--label", "loopforge.site=" + slot, "--network=none", "--user=1000:1000", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--pids-limit=160", "--cpus=1", "--init", "--log-opt=max-size=1m", "--log-opt=max-file=2", "--tmpfs", "/tmp:rw,nosuid,nodev,size=192m,mode=1777", "-e", "HOME=/tmp", "-e", "npm_config_cache=/tmp/npm", "-w", filepath.Join("/app", root)}
-	args := append(common, "--rm", "--name=lf-build-"+id, "--memory=1500m", "-v", src+":/app", "-v", packages+":/packages:ro", image, "sh", "-ec", "npm ci --offline --no-audit --no-fund || exit 41; npm run build --if-present || exit 42")
+	args := append(common, "--rm", "--name=lf-build-"+id, "--memory=1500m", "-v", src+":/app", "-v", packages+":/packages:ro", "-e", "LF_ROOT="+root, "-e", "LF_MANAGER="+manager, image, "sh", "-ec", workspaceScript)
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	if err := cmd.Run(); err != nil {
 		if cmd.ProcessState != nil {
 			switch cmd.ProcessState.ExitCode() {
 			case 41:
-				return errors.New("npm ci 失败，请核对锁文件和离线依赖")
+				return errors.New("依赖安装失败，请核对锁文件和离线依赖")
 			case 42:
-				return errors.New("npm run build 失败，请检查构建脚本能否离线运行")
+				return errors.New("构建脚本失败，请检查构建脚本能否离线运行")
 			}
 		}
 		return errors.New("构建容器退出或超时，请检查资源占用")

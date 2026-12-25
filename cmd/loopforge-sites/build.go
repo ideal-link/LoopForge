@@ -116,6 +116,15 @@ func prepareLock(ctx context.Context, root, cache string) error {
 			return badLock
 		}
 		addr, _ := pkg["resolved"].(string)
+		if pkg["link"] == true {
+			if !filepath.IsLocal(addr) || addr == "." || path.Clean(addr) != addr || packages[addr] == nil {
+				return badLock
+			}
+			continue
+		}
+		if !strings.Contains("/"+key, "/node_modules/") && addr == "" && filepath.IsLocal(key) && path.Clean(key) == key {
+			continue
+		}
 		integrity, _ := pkg["integrity"].(string)
 		u, err := url.Parse(addr)
 		if err != nil || u.Scheme != "https" || u.Host != "registry.npmjs.org" || u.User != nil || u.RawQuery != "" || u.RawPath != "" || u.Fragment != "" || !npmPath.MatchString(u.Path) || !strings.HasPrefix(integrity, "sha512-") {
@@ -131,6 +140,17 @@ func prepareLock(ctx context.Context, root, cache string) error {
 		}
 		pkg["resolved"] = "file:///packages/" + downloads[addr]
 	}
+	if err := fetchPackages(ctx, cache, downloads); err != nil {
+		return err
+	}
+	raw, err = json.Marshal(lock)
+	if err != nil {
+		return badLock
+	}
+	return os.WriteFile(root+"/package-lock.json", raw, 0644)
+}
+
+func fetchPackages(ctx context.Context, cache string, downloads map[string]string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -170,9 +190,5 @@ func prepareLock(ctx context.Context, root, cache string) error {
 	if ctx.Err() != nil {
 		return errors.New("下载 npm 依赖失败，检查锁文件或构建空间")
 	}
-	raw, err = json.Marshal(lock)
-	if err != nil {
-		return badLock
-	}
-	return os.WriteFile(root+"/package-lock.json", raw, 0644)
+	return nil
 }

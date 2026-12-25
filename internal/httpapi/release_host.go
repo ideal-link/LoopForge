@@ -218,6 +218,12 @@ func (h *releaseHandlers) finish(p domain.Project, r domain.Repository, op domai
 }
 func (h *releaseHandlers) runSite(ctx context.Context, p domain.Project, r domain.Repository, e domain.ReleaseEnvironment, op domain.ReleaseOperation, v domain.ReleaseVersion) error {
 	q := url.Values{"slot": {siteSlot(p.ID, r.ID, op.Environment)}, "id": {op.ID}, "health": {e.Health}, "output": {e.Output}, "root": {e.Root}, "previous": {e.ActiveID}}
+	if !op.Stop && r.Monorepo != nil {
+		if e.Root != r.Monorepo.Root {
+			return errors.New("项目工作目录已更改，请重新保存环境后发布")
+		}
+		q.Set("mono", "1")
+	}
 	endpoint := "/stop"
 	var body io.Reader
 	if !op.Stop {

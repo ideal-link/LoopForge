@@ -206,6 +206,10 @@ type webhookRepo struct {
 	Full string `json:"full_name"`
 }
 type releaseWebhook struct {
+	Before             string
+	Created, Forced    bool
+	Size               int
+	Commits            []pushFiles
 	Repository         webhookRepo
 	Ref, After, Action string
 	Number             int
@@ -215,7 +219,7 @@ type releaseWebhook struct {
 			Repo     webhookRepo
 			SHA, Ref string
 		}
-		Base struct{ Ref string }
+		Base struct{ Ref, SHA string }
 	} `json:"pull_request"`
 }
 
@@ -256,9 +260,18 @@ func (h *releaseHandlers) webhook(c *gin.Context) {
 		return
 	}
 	kind := c.GetHeader("X-GitHub-Event")
+	binding, ok := h.repo.Repository(repository)
+	if !ok || binding.ProjectID != project || b.HookOwner != p.OwnerID || b.HookSlug != githubSlug(binding) || !strings.EqualFold(event.Repository.Full, b.HookSlug) {
+		c.Status(403)
+		return
+	}
+	if !h.releaseTouches(c.Request.Context(), p.OwnerID, binding, kind, event) {
+		c.Status(204)
+		return
+	}
 	err = h.repo.EditReleaseBook(project, repository, p.OwnerID, -1, func(locked domain.Project, r domain.Repository, book *domain.ReleaseBook) error {
 		slug := githubSlug(r)
-		if locked.OwnerID != p.OwnerID || b.Hook != book.Hook || book.HookOwner != p.OwnerID || book.HookSlug != slug || slug == "" || !strings.EqualFold(event.Repository.Full, slug) {
+		if !binding.Monorepo.Same(r.Monorepo) || locked.OwnerID != p.OwnerID || b.Hook != book.Hook || book.HookOwner != p.OwnerID || book.HookSlug != slug || slug == "" || !strings.EqualFold(event.Repository.Full, slug) {
 			return repo.ErrReleaseAccess
 		}
 		if kind == "ping" {

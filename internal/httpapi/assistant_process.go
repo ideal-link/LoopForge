@@ -668,6 +668,14 @@ func waitConversationProcessStop(ctx context.Context, id string, call func(conte
 // removed token stops working at once.
 func (h *assistantHandlers) bindWorkspaceGit(ctx context.Context, s *AgentToolSession, command runtime.CommandSpec, credentials runtime.RunCredentials) (runtime.CommandSpec, runtime.RunCredentials) {
 	credentials.GitHTTPCredentials = nil
+	if h.repo != nil && s.ProjectID != "" {
+		if scoped, err := h.repo.ScopedRepositories(s.ProjectID); err != nil || len(scoped) > 0 {
+			credentials.GitHTTPHosts = nil
+			credentials.GitSSHHostKeys = nil
+			credentials.GitSSHKeys = nil
+			return command, credentials
+		}
+	}
 	if s.User.ID <= 0 || h.repo == nil {
 		return command, credentials
 	}

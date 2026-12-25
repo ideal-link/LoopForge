@@ -65,6 +65,9 @@ func (r *RunsRepo) withWorkspaceWriter(runID string, userID int64, mainBot bool,
 		if !allowed {
 			return fmt.Errorf("请先停止 LOOP 执行后再编辑工作区")
 		}
+		if err := checkRunScope(tx, run); err != nil {
+			return err
+		}
 		return fn(run)
 	})
 }

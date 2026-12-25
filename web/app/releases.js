@@ -60,9 +60,9 @@
       const hook=location.origin+'/api/hooks/releases/'+enc(pid)+'/'+enc(repo.id);
       return `<details class="rl-config"><summary>配置${esc(e.name)}环境</summary>
         <div class="rl-row">${check('hosted','LoopForge 托管 Node.js',e.hosted)}${check('auto','推送时自动部署',e.auto)}${check('protected','部署前审批',e.protected,env==='prod')}${env==='dev'?check('preview','同仓库 PR 预览',e.preview):''}</div>
-        <div class="rl-grid">${field('branch','部署分支',e.branch||repo.defaultBranch||'main') }${field('root','项目子目录',e.root,'留空使用仓库根目录') }${field('health','健康检查路径',e.health||'/')}${field('output','静态输出目录',e.output,'如 dist，留空执行 npm start')}
+        <div class="rl-grid">${field('branch','部署分支',e.branch||repo.defaultBranch||'main') }${repo.monorepo?'<label>项目目录（仓库设置）<code>'+esc(repo.monorepo.root)+'</code></label>':field('root','项目子目录',e.root,'留空使用仓库根目录') }${field('health','健康检查路径',e.health||'/')}${field('output','静态输出目录',e.output,'如 dist，留空执行 npm start')}
         <label>审批人或岗位<select class="select" data-field="reviewer">${opt('','项目所有者',who)}${members.map(id=>opt('u:'+id,person(id),who)).join('')}${Object.keys(project.positions||{}).map(k=>opt('p:'+k,'岗位 · '+k,who)).join('')}</select></label>${field('url','外部手动部署地址',e.url,'仅手动登记时使用')}</div>
-        <p>启用托管即授权平台用你的 GitHub 凭据读取此仓库。域名生效后，应用与预览可公开访问。使用 Node.js 22、package-lock.json、npm ci、可选 build。动态应用用 npm start 监听 PORT=3000，构建脚本与运行环境均无外网。</p>
+        <p>启用托管即授权平台用你的 GitHub 凭据读取此仓库。域名生效后，应用与预览可公开访问。使用 Node.js 22。${repo.monorepo?'仓库根目录支持 npm workspaces（package-lock.json v2/v3）或 pnpm（锁文件 v9）。检测到本地 Turbo 和 turbo.json 时按项目构建。可写目录与额外监听路径参与自动部署判断。':'使用 package-lock.json、npm ci、可选 build。'}动态应用用 npm start 监听 PORT=3000，构建脚本与运行环境均无外网。</p>
         <p>生产和回滚需要审批。手动发起时，审批人须与发起人不同。环境设置单独保存。</p>
         ${btn('configure','保存环境','',true)}</details>
         <details><summary>GitHub 自动部署 · ${data.hook?'已生成密钥':'未连接'}</summary>
@@ -113,7 +113,7 @@
         <div class="rl-grid">${field('artifact','制品链接（可选）','','HTTPS 链接') }${field('digest','SHA-256（可选）')}</div>
         ${btn('create','保存版本','',true)}</details>`;
       const records=versions.map(v=>`<details><summary>${esc(title(v.tag))}　${esc(v.sha.slice(0,10))} · ${v.issues?.length||0} 条需求${v.githubTag?' · 已打标签':''}</summary><code>${esc(v.sha)}</code><p>${esc(v.notes)}</p>${(v.issues||[]).map(i=>`<p>#${Number(i.number)} ${esc(i.title)}</p>`).join('')}${v.artifact?link(v.artifact,'打开制品'):''} <code>${esc(v.digest)}</code> ${manager&&!v.githubTag&&data.slug?btn('tag','创建 GitHub 标签',v.tag):''}</details>`).join('');
-      root.innerHTML=paSection('应用与环境',data.slug||'选择仓库管理独立发布记录',main,picker)+
+      root.innerHTML=paSection('应用与环境',esc((data.slug||'选择仓库管理独立发布记录')+(repo.monorepo?' · '+repo.monorepo.root:'')),main,picker)+
         paSection('发布记录','所有环境的审批、部署与回滚',`<div class="rl-body">${[...b.operations].reverse().map(history).join('')||'<p>还没有发布记录。配置 GitHub 自动部署，或先在下方创建版本。</p>'}</div>`)+
         paSection('版本与需求','每个版本固定到一个提交，保存版本不会推送标签。',`<div class="rl-body">${writer?form:''}${records}</div>`);
     }
@@ -139,7 +139,7 @@
       let extra={id};
       if(action==='configure'){
         const who=val('reviewer');
-        extra.settings={hosted:checked('hosted'),auto:checked('auto'),protected:checked('protected'),preview:checked('preview'),root:val('root'),output:val('output'),branch:val('branch'),health:val('health'),url:val('url'),reviewerId:who.startsWith('u:')?Number(who.slice(2)):0,position:who.startsWith('p:')?who.slice(2):''};
+        extra.settings={hosted:checked('hosted'),auto:checked('auto'),protected:checked('protected'),preview:checked('preview'),root:repo.monorepo?.root||val('root'),output:val('output'),branch:val('branch'),health:val('health'),url:val('url'),reviewerId:who.startsWith('u:')?Number(who.slice(2)):0,position:who.startsWith('p:')?who.slice(2):''};
         if((extra.settings.auto||extra.settings.preview)&&!extra.settings.hosted)return toast('请先勾选 LoopForge 托管','warn');
       }else if(action==='rotate'){
         if(!discard()||!confirm('生成新密钥后旧密钥立即失效，需同步修改 GitHub Webhook。继续？'))return;

@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"log"
 	"strings"
 
@@ -14,6 +16,9 @@ import (
 // cache. False with no error asks the caller to try a direct clone.
 func cloneFromRepositoryCache(ctx context.Context, workspace string, repository domain.RepositoryContext, branch string, options gitwork.CloneOptions) (bool, error) {
 	root, remote := gitwork.RepositoryCacheFrom(ctx), strings.TrimSpace(repository.CloneURL)
+	if repository.Monorepo != nil {
+		repository.RepositoryID = fmt.Sprintf("mono-%x", sha256.Sum256([]byte(remote)))
+	}
 	if remote == "" || strings.TrimSpace(branch) == "" || gitwork.RepositoryCachePath(root, repository.RepositoryID) == "" {
 		return false, nil
 	}

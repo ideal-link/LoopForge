@@ -3054,3 +3054,7 @@ textarea.pw-input{height:auto;min-height:64px;padding:9px 12px;line-height:1.55;
 .rl-state[data-state=succeeded]{color:var(--green)}
 .rl-state[data-state=failed],.rl-state[data-state=rejected]{color:var(--red)}
 .rl-state[data-state=pending],.rl-state[data-state=starting]{color:var(--amber)}
+#monoFields{margin-top:12px}
+#monoFields[hidden],.pa-repo-branch-naming[hidden]{display:none}
+#monoFields textarea.pa-input{height:auto;resize:vertical;min-height:62px;padding:9px 11px}
+#monoFields .pa-field+.pa-field{margin-top:10px}

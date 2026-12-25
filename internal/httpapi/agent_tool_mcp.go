@@ -441,7 +441,13 @@ func (h *agentToolGateway) dispatch(ctx context.Context, session *AgentToolSessi
 	if tool.Kind == "agy-catalog" && tool.Name == agyExpandTool {
 		return h.expandAGYTools(ctx, session, args)
 	}
+	if tool.Kind == "mono-submit" && tool.Name == monoSubmitTool {
+		return h.submitMonorepo(ctx, session, args)
+	}
 	if tool.Kind == "project-checkout" && tool.Name == projectCheckoutTool {
+		if scopedToolRun(h, session) {
+			return "", errAgentToolForbidden
+		}
 		return h.checkoutProject(ctx, session, args)
 	}
 	if tool.Kind == "project-library" && tool.Name == projectLibraryTool {
