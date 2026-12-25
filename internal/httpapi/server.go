@@ -449,6 +449,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.PUT("/api/projects", api.projects.projects)
 	g.POST("/api/projects", api.projects.projects)
 	g.GET("/api/projects/:id", api.projects.project)
+	g.GET("/api/projects/:id/monorepo-paths", api.releases.monorepoPaths)
 	g.GET("/api/projects/:id/releases", api.releases.releases)
 	g.POST("/api/projects/:id/releases", api.releases.releases)
 	g.GET("/api/release-inbox", api.releases.inbox)

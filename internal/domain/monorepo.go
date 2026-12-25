@@ -14,6 +14,7 @@ import (
 type MonorepoPolicy struct {
 	Root   string   `json:"root"`
 	Write  []string `json:"write"`
+	Files  []string `json:"files,omitempty"`
 	Watch  []string `json:"watch"`
 	Prefix string   `json:"prefix"`
 }
@@ -35,6 +36,20 @@ func ValidMonoPath(s string) bool {
 	}
 	return true
 }
+
+// Only existing project manifests, build configuration and lock files may be
+// individually mounted. A file permission never grants a directory prefix.
+func ValidMonoRootFile(name string) bool {
+	if !ValidMonoPath(name) || strings.Contains(name, "/") {
+		return false
+	}
+	switch name {
+	case "package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lock", "turbo.json", "nx.json", "lerna.json", "tsconfig.json", "tsconfig.base.json", "jsconfig.json", "biome.json":
+		return true
+	}
+	return false
+}
+
 func (m *MonorepoPolicy) Normalize(project string) error {
 	if m == nil {
 		return nil
@@ -59,6 +74,14 @@ func (m *MonorepoPolicy) Normalize(project string) error {
 		}
 		slices.Sort(list)
 	}
+	for i, name := range m.Files {
+		m.Files[i] = strings.TrimSpace(name)
+		if !ValidMonoRootFile(m.Files[i]) || slices.Contains(m.Write, m.Files[i]) {
+			return fmt.Errorf("根文件只支持单独勾选项目配置和锁文件")
+		}
+	}
+	slices.Sort(m.Files)
+	m.Files = slices.Compact(m.Files)
 	for i, s := range m.Write {
 		for _, p := range m.Write[:i] {
 			if s == p || strings.HasPrefix(s, p+"/") {
@@ -91,6 +114,9 @@ func (m *MonorepoPolicy) Writable(name string) bool {
 			return false
 		}
 	}
+	if ValidMonoRootFile(name) && slices.Contains(m.Files, name) {
+		return true
+	}
 	for _, dir := range m.Write {
 		if strings.HasPrefix(name, dir+"/") {
 			return true
@@ -100,6 +126,12 @@ func (m *MonorepoPolicy) Writable(name string) bool {
 }
 func (m *MonorepoPolicy) Watches(name string) bool {
 	if m == nil {
+		return true
+	}
+	if name == "" || path.Clean(name) != name || strings.ContainsAny(name, "\\\x00") || strings.HasPrefix(name, "/") {
+		return false
+	}
+	if slices.Contains(m.Files, name) {
 		return true
 	}
 	for _, paths := range [][]string{m.Write, m.Watch} {
@@ -115,7 +147,7 @@ func (m *MonorepoPolicy) Same(other *MonorepoPolicy) bool {
 	if m == nil || other == nil {
 		return m == other
 	}
-	return m.Root == other.Root && m.Prefix == other.Prefix && slices.Equal(m.Write, other.Write) && slices.Equal(m.Watch, other.Watch)
+	return m.Root == other.Root && m.Prefix == other.Prefix && slices.Equal(m.Write, other.Write) && slices.Equal(m.Files, other.Files) && slices.Equal(m.Watch, other.Watch)
 }
 func (r Run) ScopedRepositories() []RepositoryContext {
 	var out []RepositoryContext
@@ -146,7 +178,13 @@ func (r Run) ScopePrompt() string {
 		if rc.ReadOnly {
 			allowed = "无"
 		}
-		fmt.Fprintf(&text, "仓库 %s，工作目录 %s/%s，仓库内可写目录 [%s]，工作分支 %s。\n", rc.RepositoryID, rc.WorkspaceDir, rc.Monorepo.Root, allowed, rc.WorkBranch)
+		fmt.Fprintf(&text, "仓库 %s 位于 %s，主应用目录 %s。可写目录（相对于仓库根）[%s]，工作分支 %s。\n", rc.RepositoryID, rc.WorkspaceDir, rc.Monorepo.Root, allowed, rc.WorkBranch)
+		if !rc.ReadOnly && len(rc.Monorepo.Write) > 1 {
+			text.WriteString("同一需求涉及前后端或共享包时，在同一次检出和同一工作分支内联动修改全部相关的可写目录，分别验证后统一交付。主应用目录是部署入口，不限制其他已授权目录。\n")
+		}
+		if !rc.ReadOnly && len(rc.Monorepo.Files) > 0 {
+			fmt.Fprintf(&text, "另可原地编辑以下仓库根文件 [%s]，不支持删除或重命名。其他根文件只读。\n", strings.Join(rc.Monorepo.Files, ", "))
+		}
 	}
 	return text.String()
 }

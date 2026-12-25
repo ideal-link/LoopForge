@@ -28,7 +28,9 @@ function userComboboxOptions(users,selected){
 }
 function userCombobox(name,selected,emptyLabel='请选择用户',attributes=''){
   const current=userById(selected),label=current?userDisplay(current):emptyLabel;
-  const options=userComboboxOptions(state.data.users||[],selected);
+  // A batch of members should not materialize a copy of the entire user
+  // directory in every unopened row.
+  const options=name.startsWith('member-')?'':userComboboxOptions(state.data.users||[],selected);
   return `<div class="user-combobox" data-user-combobox><input type="hidden" name="${escapeHTML(name)}" value="${selected?escapeHTML(String(selected)):''}" ${attributes}><button type="button" class="user-combobox-trigger" data-user-combobox-trigger aria-haspopup="listbox" aria-expanded="false"><span>${escapeHTML(label)}</span><i>⌄</i></button><div class="user-combobox-panel" data-user-combobox-panel hidden><input type="search" data-user-combobox-search placeholder="搜索中文名 / 英文名" autocomplete="off"><div class="user-combobox-options" role="listbox">${options}</div><p class="user-combobox-empty" role="status" hidden>没有匹配的用户</p></div></div>`;
 }
 function bindUserSearches(root=document){
@@ -83,6 +85,10 @@ function bindUserSearches(root=document){
       if(!panel.hidden){close();return}
       panel.hidden=false;box.classList.add('is-open');trigger.setAttribute('aria-expanded','true');
       search.value='';list.scrollTop=0;
+      if(projectUser&&!list.childElementCount){
+        renderedUsers=state.data.users||[];
+        list.innerHTML=userComboboxOptions(renderedUsers,value.value);
+      }
       if(projectUser)void refresh();else filter();
       setTimeout(()=>{if(!panel.hidden)search.focus()},0);
     };
@@ -353,12 +359,88 @@ async function loadQuestionPolicy(form,saved){
     };
   }catch(e){box.textContent='读取门禁失败，'+e.message}
 }
+// Keep selection separate from the project draft until Apply. A filtered
+// select-all changes only the visible users, including after a new search.
+function projectMemberCandidates(users,draft){
+  const used=new Set(projectPeopleIds(draft));
+  return users.filter(u=>{
+    const id=Number(u.id);
+    if(!Number.isSafeInteger(id)||id<=0||used.has(id))return false;
+    used.add(id);return true;
+  });
+}
+async function pickProjectMembers(draft,current,apply){
+  if(!draft||draft.ownerPrivate||!current()||document.querySelector('dialog[open][data-member-picker]'))return;
+  const account=state.currentUser?.id;
+  const modal=document.createElement('dialog');
+  modal.className='member-picker';modal.dataset.memberPicker='';
+  modal.setAttribute('aria-labelledby','memberPickerTitle');
+  modal.innerHTML='<header><h2 id="memberPickerTitle">批量添加成员</h2><button type="button" class="button ghost small" data-cancel>取消</button></header>'+
+    '<p>已排除负责人和现有成员。新用户将以成员身份加入，保存项目后生效。</p>'+
+    '<input type="search" autocomplete="off" class="pa-input" placeholder="搜索姓名或账号" aria-label="搜索候选成员">'+
+    '<div class="mp-bar"><label><input type="checkbox" data-all disabled><span>全选</span></label><button type="button" data-clear disabled>清空已选</button></div>'+
+    '<div class="mp-people" role="group" aria-label="候选成员"></div>'+
+    '<footer><span role="status" aria-live="polite">正在刷新用户列表…</span><button type="button" class="button primary" data-apply disabled>添加到名单</button></footer>';
+  document.body.appendChild(modal);
+  const get=s=>modal.querySelector(s),list=get('.mp-people'),search=get('input[type=search]'),all=get('[data-all]'),clear=get('[data-clear]'),ok=get('[data-apply]'),info=get('[role=status]');
+  const valid=()=>modal.open&&account===state.currentUser?.id&&current();
+  modal.onclose=()=>modal.remove();
+  modal.onkeydown=e=>{if(e.key==='Escape')e.stopPropagation()};
+  get('[data-cancel]').onclick=()=>modal.close();
+  modal.showModal();search.focus();
+  try{
+    const users=await api('/api/users',{silent:true,cache:'no-store'});
+    if(!valid()){modal.close();return}
+    if(!Array.isArray(users)||!users.length)throw Error();
+    state.data.users=users;
+    const choices=projectMemberCandidates(users,draft),chosen=new Set();
+    list.innerHTML=choices.map(u=>'<label><input type="checkbox" value="'+Number(u.id)+'"><span>'+escapeHTML(userDisplay(u))+'</span></label>').join('');
+    const items=Array.from(list.querySelectorAll('input'));
+    let visible=[];
+    function refresh(){
+      const query=search.value.trim().toLowerCase();
+      visible=items.filter((input,i)=>{
+        const show=userDisplay(choices[i]).toLowerCase().includes(query);
+        input.parentNode.hidden=!show;
+        input.checked=chosen.has(Number(input.value));
+        return show;
+      });
+      const selected=visible.filter(input=>input.checked).length;
+      all.disabled=!visible.length;
+      all.checked=!!visible.length&&selected===visible.length;
+      all.indeterminate=selected>0&&selected<visible.length;
+      get('.mp-bar span').textContent=(query?'全选搜索结果':'全选')+'（'+visible.length+'）';
+      clear.disabled=ok.disabled=chosen.size===0;
+      info.textContent=(visible.length?'':choices.length?'没有匹配的用户 · ':'暂无可添加用户 · ')+'已选 '+chosen.size+' 人';
+    }
+    function toggle(input,on){
+      if(on)chosen.add(Number(input.value));else chosen.delete(Number(input.value));
+    }
+    list.onchange=e=>{toggle(e.target,e.target.checked);refresh()};
+    search.oninput=refresh;
+    clear.onclick=()=>{chosen.clear();refresh()};
+    all.onchange=()=>{for(const item of visible)toggle(item,all.checked);refresh()};
+    ok.onclick=()=>{
+      if(!valid()){modal.close();toast('项目已变更，请重新选择');return}
+      const additions=projectMemberCandidates(choices,draft).filter(u=>chosen.has(Number(u.id)));
+      modal.close();
+      if(!additions.length)return;
+      draft.members=[...(draft.members||[]).filter(m=>Number(m.userId)),...additions.map(u=>({userId:Number(u.id),role:'member'}))];
+      apply();
+    };
+    refresh();
+  }catch{
+    if(valid())info.textContent='用户列表加载失败，请关闭后重试';
+    else modal.close();
+  }
+}
+
 function projectMembersPanelHTML(d,saved){
   if(d.ownerPrivate)return paSection('私密项目',lfT('仅你可见，不能添加成员或转让。','Only you can access this project. Members and transfers are disabled.'),'');
   const owner=userById(d.ownerId);
   const members=(d.members||[]).map((m,i)=>{const u=userById(m.userId);return `<div class="member-row pa-member-row" data-member-row="${i}"><span class="member-avatar">${userAvatarHTML(u,48)}</span><select class="select member-role" data-m="role" aria-label="成员角色">${PROJECT_MEMBER_ROLES.map(r=>`<option value="${r.id}"${projectMemberRole(m.role)===r.id?' selected':''}>${r.label}</option>`).join('')}</select>${userCombobox(`member-${i}`,m.userId,'请选择项目成员','data-m="userId"')}<button type="button" data-remove-member="${i}" title="移除成员" aria-label="移除成员">×</button></div>`}).join('');
   return paSection('负责人','Owner 是项目的默认责任人，接收需要介入的通知。',`<div class="pa-rows"><div class="member-row owner-row pa-member-row"><span class="member-avatar owner">${userAvatarHTML(owner,48)}</span><span class="member-kind owner">Owner</span>${userCombobox('ownerId',d.ownerId,'请选择项目 Owner')}<span></span></div></div>`)
-    +paSection('成员','维护者和成员可推进需求、修改项目内角色与 LOOP；维护者还能管理通知机器人和上报数据源；只读成员只能查看。',`<div class="pa-rows" id="memberRows">${members||'<div class="pa-rows-empty">还没有其他成员</div>'}</div>`,'<button id="addMember" type="button" class="button ghost small">＋ 添加成员</button>')
+    +paSection('成员','维护者和成员可推进需求、修改项目内角色与 LOOP；维护者还能管理通知机器人和上报数据源；只读成员只能查看。',`<div class="pa-rows" id="memberRows">${members||'<div class="pa-rows-empty">还没有其他成员</div>'}</div>`,'<button id="addMember" type="button" class="button ghost small">＋ 添加成员</button><button id="batchMembers" type="button" class="button ghost small">批量添加</button>')
     +paSection('审批岗位','每人可填写多个岗位，用逗号分隔。同名岗位可由多人担任。调整后，等待中的门禁也会按最新成员名单校验。',projectPositionsHTML(d))
     +(saved&&Number(saved.ownerId)===Number(state.currentUser?.id)?paSection('运维提问门禁','默认关闭。开启后，平台 Codex 会结合最近对话、提问和本轮图片（静态 PNG、JPEG、WebP）判断风险。只读排障可直接通过，一般配置咨询会提示风险。高危操作、疑似凭据泄露、无法判断的内容、超过 64000 字的提问、其他附件或引用会暂停当前会话，交给负责人在「待我确认」审批。负责人本人免审。','<div class="pa-rows" data-qgate>正在读取设置…</div>'):'')
     +(saved&&canReviewProjectJoin(saved)?paSection('加入申请','通过后申请人立即成为项目成员；通过前可调整授予的角色。',`<div class="pa-rows" data-pa-join-box>${projectJoinRowsHTML(saved)}</div>`):'');
@@ -551,6 +633,12 @@ function bindProjectAdminForm(form){
     const jok=t.closest('[data-join-approve]');if(jok){reviewProjectJoin(Number(jok.dataset.joinApprove),true,jok.closest('[data-join-row]')?.querySelector('[data-join-role]')?.value);return}
     const jno=t.closest('[data-join-reject]');if(jno){reviewProjectJoin(Number(jno.dataset.joinReject),false);return}
     const rm=t.closest('[data-remove-member]');if(rm){captureProjectAdminForm();state.projectDraft.members.splice(+rm.dataset.removeMember,1);renderProjectDetail({force:true});return}
+    if(t.closest('#batchMembers')){
+      captureProjectAdminForm();
+      const draft=state.projectDraft;
+      pickProjectMembers(draft,()=>state.projectDraft===draft&&!form.classList.contains('is-read-only')&&state.projectAdminTab==='members',()=>renderProjectDetail({force:true}));
+      return;
+    }
     if(t.closest('#addMember')){captureProjectAdminForm();state.projectDraft.members.push({userId:0,role:'member'});renderProjectDetail({force:true});setTimeout(()=>form.querySelector('#memberRows [data-member-row]:last-child [data-user-combobox-trigger]')?.click(),0)}
   });
 }
@@ -560,7 +648,7 @@ function protectProjectSettings(form,writable){
   form.querySelectorAll('input, select, textarea, button').forEach(control=>{
     if(!control.matches('[data-join-role],[data-join-approve],[data-join-reject]'))control.disabled=true;
   });
-  form.querySelectorAll('[data-pa-ident-edit],[data-repo-add],[data-repo-edit],[data-repo-delete],[data-remove-member],#addMember').forEach(control=>control.hidden=true);
+  form.querySelectorAll('[data-pa-ident-edit],[data-repo-add],[data-repo-edit],[data-repo-delete],[data-remove-member],#addMember,#batchMembers').forEach(control=>control.hidden=true);
 }
 function renderProjectDetail(opt={}){
   const form=$('#projectAdminForm');if(!form)return;

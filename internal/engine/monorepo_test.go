@@ -67,11 +67,14 @@ func TestMonorepoConversation(t *testing.T) {
 	gitInit(t, remote)
 	gitCommitFile(t, remote, "apps/admin/index.js", "admin")
 	gitCommitFile(t, remote, "apps/shop/index.js", "shop")
+	gitCommitFile(t, remote, "apps/api/index.js", "api")
+	gitCommitFile(t, remote, "packages/shared/index.js", "shared")
+	gitCommitFile(t, remote, "package.json", "{}")
 	p := domain.Project{ID: "mono", Name: "Mono", OwnerID: 1}
 	if err := s.PutProject(p); err != nil {
 		t.Fatal(err)
 	}
-	r := domain.Repository{ID: "mono-r", ProjectID: p.ID, Name: "product", CloneURL: remote, DefaultBranch: "master", Monorepo: &domain.MonorepoPolicy{Root: "apps/admin"}}
+	r := domain.Repository{ID: "mono-r", ProjectID: p.ID, Name: "product", CloneURL: remote, DefaultBranch: "master", Monorepo: &domain.MonorepoPolicy{Root: "apps/admin", Write: []string{"apps/admin", "apps/api", "packages/shared"}, Files: []string{"package.json"}}}
 	if err := r.Monorepo.Normalize(p.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +113,7 @@ func TestMonorepoConversation(t *testing.T) {
 		if err = runtime.ConfigureConversationSandbox(ctx, env.Unwrap(), home); err != nil {
 			t.Fatal(err)
 		}
-		script := "set -eu; for ws in /workspace " + home + "/ws; do cd $ws/" + dir + "; echo ok >apps/admin/index.js; if touch apps/shop/file 2>/dev/null || touch .git/config 2>/dev/null || touch root.js 2>/dev/null; then exit 1; fi; done"
+		script := "set -eu; for ws in /workspace " + home + "/ws; do cd $ws/" + dir + "; echo ok >apps/admin/index.js; echo api2 >apps/api/index.js; echo shared2 >packages/shared/index.js; echo changed >package.json; if touch apps/shop/file 2>/dev/null || touch .git/config 2>/dev/null || touch root.js 2>/dev/null; then exit 1; fi; done"
 		if out, err := env.Exec(ctx, runtime.CommandSpec{Argv: []string{"sh", "-ec", script}}, nil); err != nil {
 			t.Fatalf("docker exec: %s %v", out, err)
 		}

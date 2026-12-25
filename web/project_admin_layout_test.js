@@ -557,5 +557,15 @@ assert.equal(ctx.projectDraftDirty({...draft,tapdClear:true},base),true);
     same(ids(ctx.filterAdminProjects(sample,repositories,"","all",1)),["agentflow","web-console","lonely","secret","open-shared"],"all includes restricted and open directory projects");
     ctx.state.authRequired=false;ctx.platformAdmin=undefined;
   }
+  {
+    const draft={ownerId:1,members:[{userId:2,role:"viewer"}]};
+    const users=[{id:1},{id:2},{id:3},{id:"3"},{id:4}];
+    same(ctx.projectMemberCandidates(users,draft),[{id:3},{id:4}],"owner, existing members and duplicate ids are excluded");
+    same(draft.members,[{userId:2,role:"viewer"}],"opening the picker must not mutate existing roles");
+    const fields={monoRoot:{value:"apps/web"},monoWrite:{value:"apps/api\npackages/shared, apps/api"}};
+    same(ctx.monoWritePaths(fields),["apps/web","apps/api","packages/shared"],"the main application stays writable");
+    fields.monoWrite.value="apps\npackages/shared";
+    same(ctx.monoWritePaths(fields),["apps","packages/shared"],"an explicit parent includes the primary application");
+  }
   console.log("project admin layout passed");
 })().catch(err=>{console.error(err);process.exitCode=1;});

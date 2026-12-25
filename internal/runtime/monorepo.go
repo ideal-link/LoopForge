@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Mount the checkout (including its Git database) read-only at every alias.
@@ -50,6 +51,20 @@ func scopeBinds(workspace, target string, repos []domain.RepositoryContext) ([]s
 			rel := rc.WorkspaceDir + "/" + dir
 			if err := check(rel); err != nil {
 				return nil, err
+			}
+			mount(rel, "rw")
+		}
+		for _, file := range rc.Monorepo.Files {
+			if !domain.ValidMonoRootFile(file) {
+				return nil, fmt.Errorf("无效的根文件授权")
+			}
+			rel := rc.WorkspaceDir + "/" + file
+			st, err := os.Lstat(filepath.Join(workspace, rel))
+			if err != nil || !st.Mode().IsRegular() {
+				return nil, fmt.Errorf("授权根文件必须是已有的普通文件：%s", file)
+			}
+			if stat, ok := st.Sys().(*syscall.Stat_t); !ok || stat.Nlink != 1 {
+				return nil, fmt.Errorf("授权根文件不能是硬链接：%s", file)
 			}
 			mount(rel, "rw")
 		}

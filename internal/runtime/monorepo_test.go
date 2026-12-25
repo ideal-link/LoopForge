@@ -26,3 +26,39 @@ func TestMonorepoMounts(t *testing.T) {
 		t.Fatal("symlink accepted")
 	}
 }
+
+func TestMonorepoFileBinds(t *testing.T) {
+	w := t.TempDir()
+	for _, dir := range []string{"r/.git", "r/apps/web", "r/apps/api"} {
+		if err := os.MkdirAll(w+"/"+dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := []domain.RepositoryContext{{WorkspaceDir: "r", Monorepo: &domain.MonorepoPolicy{Root: "apps/web", Write: []string{"apps/web", "apps/api"}, Files: []string{"package.json"}}}}
+	path := w + "/r/package.json"
+	reject := func() {
+		t.Helper()
+		if _, err := scopeBinds(w, "/workspace", r); err == nil {
+			t.Fatal("unsafe bind")
+		}
+	}
+	reject()
+	if err := os.Symlink("apps/web", path); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	args, err := scopeBinds(w, "/workspace", r)
+	if err != nil || len(args) != 8 || args[7] != path+":/workspace/r/package.json:rw" {
+		t.Fatal(args, err)
+	}
+	if err := os.Link(path, w+"/r/alias"); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+}

@@ -292,7 +292,7 @@ function projectWizardMembersHTML(w){
   if(w.draft.ownerPrivate)return projectWizardHeadHTML(w,'私密项目',pwText('仅你可以访问此项目，无需添加成员。','Only you can access this project.'));
   const d=w.draft,owner=userById(d.ownerId);
   const rows=(d.members||[]).map((m,i)=>`<div class="member-row pw-member" data-pw-member="${i}"><span class="member-avatar">${userAvatarHTML(userById(m.userId),48)}</span><span class="pw-member-kind">成员</span>${userCombobox(`member-${i}`,m.userId,'请选择项目成员')}<button type="button" class="pw-member-rm" data-pw-member-remove="${i}" title="移除成员" aria-label="移除成员">${pwIcon('x',14)}</button></div>`).join('');
-  const body=`<div class="member-row pw-member is-owner"><span class="member-avatar owner">${userAvatarHTML(owner,48)}</span><span class="pw-member-kind is-owner">Owner</span>${userCombobox('ownerId',d.ownerId,'请选择项目 Owner')}<span></span></div>${rows}<div><button type="button" class="pw-btn pw-btn-outline pw-btn-sm" data-pw-action="add-member"${w.saving?' disabled':''}>＋ 添加成员</button></div>`;
+  const body=`<div class="member-row pw-member is-owner"><span class="member-avatar owner">${userAvatarHTML(owner,48)}</span><span class="pw-member-kind is-owner">Owner</span>${userCombobox('ownerId',d.ownerId,'请选择项目 Owner')}<span></span></div>${rows}<div><button type="button" class="pw-btn pw-btn-outline pw-btn-sm" data-pw-action="add-member"${w.saving?' disabled':''}>＋ 添加成员</button> <button type="button" class="pw-btn pw-btn-outline pw-btn-sm" data-pw-action="batch-members"${w.saving?' disabled':''}>批量添加</button></div>`;
   return projectWizardHeadHTML(w,'项目成员',pwText('Owner 是项目的默认责任人；成员无需设置角色，可查看和推进项目内所有需求。','The owner is responsible for the project by default. Members can view and advance all project requirements.'))
     +`<div class="pw-pane">${pwCard(pwText('负责人与成员','Owner and members'),pwText('保存后成员即可在工作台切换到该项目','Members can open this project after you save.'),projectWizardPeoplePill(d),body)}</div>`;
 }
@@ -422,6 +422,10 @@ function bindProjectWizardHost(host){
     else if(action==='back')projectWizardBack();
     else if(action==='cancel'||action==='close')closeProjectWizard({force:w.step==='done'});
     else if(action==='add-repo')projectWizardAddRepo();
+    else if(action==='batch-members'){
+      const draft=w.draft;
+      pickProjectMembers(draft,()=>projectWizard===w&&w.step==='members'&&!w.saving&&w.draft===draft,()=>{w.error='';renderProjectWizard()});
+    }
     else if(action==='add-member')projectWizardAddMember();
     else if(action==='start')projectWizardStartIssues();
     else if(action==='settings')projectWizardOpenSettings();
@@ -449,6 +453,7 @@ function projectWizardFocusables(host){
 // .open from the topmost modal without settling afConfirm) must not see the keys handled here.
 document.addEventListener('keydown',e=>{
   const w=projectWizard,host=$('#projectWizard');if(!w||!host)return;
+  if(e.target?.closest?.('[data-member-picker]'))return;
   if($('#confirmModal')?.classList.contains('open')){
     if(e.key==='Escape'&&typeof confirmPromiseResolve==='function'){e.preventDefault();e.stopPropagation();confirmPromiseResolve(false)}
     return;

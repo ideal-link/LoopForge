@@ -54,6 +54,9 @@ func PrepareScopedCommit(ctx context.Context, dir string, rc domain.RepositoryCo
 	rows := bytes.Split(raw, []byte{0})
 	for i := 0; i+1 < len(rows); i += 2 {
 		fields := bytes.Fields(rows[i])
+		if len(fields) >= 2 && !strings.Contains(string(rows[i+1]), "/") && string(fields[1]) != "100644" && string(fields[1]) != "100755" {
+			return fmt.Errorf("单独授权的根文件不允许删除或改为链接")
+		}
 		if len(fields) < 2 || string(fields[1]) == "120000" || string(fields[1]) == "160000" {
 			return fmt.Errorf("受限提交不允许新增或修改符号链接和子模块")
 		}

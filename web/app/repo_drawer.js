@@ -130,11 +130,12 @@ function openRepoDrawer(repoId=''){
     const m=repo?.monorepo,enabled=f.elements.monoEnabled;
     enabled.checked=!!m;
     f.elements.monoRoot.value=m?.root||'';
-    f.elements.monoWrite.value=(m?.write||[]).join('\n');
+    f.elements.monoWrite.value=(m?.write||[]).filter(x=>x!==m.root).join('\n');
     f.elements.monoWatch.value=(m?.watch||[]).join('\n');
     f.elements.monoPrefix.value=m?.prefix||'';
     const sync=()=>{f.querySelector('#monoFields').hidden=!enabled.checked;f.elements.monoRoot.required=enabled.checked;f.elements.integrateBranch.disabled=enabled.checked;f.querySelector('#repoStandardNaming').hidden=enabled.checked};
     enabled.onchange=sync;sync();
+    bindMonoPaths(f,repo);
   }
   const sandbox=f.elements.preferredSandboxId;
   const available=(state.data.sandboxes||[]).filter(profile=>(profile.shared||profile.projectId===projectId)&&!profile.privileged&&['docker','native','seatbelt','bwrap'].includes(profile.driver));
@@ -164,17 +165,88 @@ function openRepoDrawer(repoId=''){
 }
 function closeRepoDrawer(opt){
   const drawer=$('#repoDrawer');if(!drawer||!drawer.classList.contains('open'))return;
+  $('#repoDrawerForm')?.monoReset?.();
   drawer.classList.remove('open');$('#repoDrawerScrim')?.classList.remove('open');
   drawer.setAttribute('aria-hidden','true');drawer.inert=true;
   const back=repoDrawerState.returnFocus;repoDrawerState.returnFocus=null;
   if(opt?.restoreFocus!==false&&back&&document.contains(back))back.focus?.();
 }
+function monoPaths(field){
+  return [...new Set(field.value.split(/[\n,，]/).map(x=>x.trim().replace(/\/\*\*$|\/$/g,'')).filter(Boolean))];
+}
+function monoWritePaths(fields){
+  const root=fields.monoRoot.value.trim().replace(/\/\*\*$|\/$/g,'');
+  const list=monoPaths(fields.monoWrite);
+  if(root&&!list.some(path=>root===path||root.startsWith(path+'/')))list.unshift(root);
+  return list;
+}
+function bindMonoPaths(form,repo){
+  const e=form.elements, root=e.monoRoot, extra=e.monoWrite, files=e.monoFiles;
+  const host=form.querySelector('[data-mono-picker]'), button=host.querySelector('button'), list=host.querySelector('.mono-tree'), find=host.querySelector('input'), message=host.querySelector('[role=status]');
+  const summary=form.querySelector('[data-mono-summary]');
+  files.value=(repo?.monorepo?.files||[]).join('\n');
+  let tree=null,source='',version=0;
+  const key=()=>JSON.stringify([repoDrawerState.projectId,e.repoUrl.value.trim(),e.defaultBranch.value.trim()]);
+  const set=(field,values)=>{field.value=values.join('\n')};
+  function render(){
+    const paths=monoWritePaths(e),selected=monoPaths(files),main=root.value.trim().replace(/\/\*\*$|\/$/g,'');
+    summary.textContent='可写范围 · '+(paths.join('、')||'尚未选择目录')+'。根文件 · '+(selected.join('、')||'全部只读');
+    if(tree&&key()!==source){tree=null;message.textContent='仓库或分支已变化，请重新读取并核对授权。'}
+    list.replaceChildren();
+    find.hidden=list.hidden=!tree;
+    if(!tree)return;
+    const q=find.value.trim().toLowerCase();
+    const rows=[...tree.files.map(path=>({path,file:true})),...tree.directories.map(path=>({path,file:false}))].filter(x=>x.path.toLowerCase().includes(q));
+    message.textContent=(tree.truncated?'GitHub 仅返回部分目录。':'')+(rows.length>150?'显示前 150 条，请搜索缩小范围。':rows.length?'选中父目录会包含其全部子目录。':'没有匹配项。');
+    for(const {path,file} of rows.slice(0,150)){
+      const label=document.createElement('label'),check=document.createElement('input');
+      check.type='checkbox';
+      const parent=paths.find(dir=>path.startsWith(dir+'/'));
+      check.checked=file?selected.includes(path):!!parent||paths.includes(path);
+      check.disabled=!file&&(!!parent||path===main);
+      check.onchange=()=>{
+        if(file)set(files,check.checked?[...selected,path]:selected.filter(x=>x!==path));
+        else if(!main&&check.checked){
+          root.value=path;
+          set(extra,monoPaths(extra).filter(x=>x!==path&&!x.startsWith(path+'/')));
+        }else{
+          const keep=monoPaths(extra).filter(x=>x!==path&&!x.startsWith(path+'/'));
+          set(extra,check.checked?[...keep,path]:keep);
+        }
+        const scroll=list.scrollTop;render();list.scrollTop=scroll;
+        Array.from(list.querySelectorAll('input')).find(el=>el.value===path)?.focus({preventScroll:true});
+      };
+      check.value=path;
+      label.append(check,document.createTextNode((file?'根文件 · ':'')+path+(file?'':path===main?'（主应用）':parent?'（已包含）':'')));
+      list.appendChild(label);
+    }
+  }
+  form.monoReset?.();
+  const controller=new AbortController();
+  form.monoReset=()=>{version++;controller.abort()};
+  for(const field of [root,extra,files,e.repoUrl,e.defaultBranch,find])field.addEventListener('input',render,{signal:controller.signal});
+  button.disabled=false;message.textContent='';find.value='';
+  button.onclick=async()=>{
+    const info=parseGongfengRepoURL(e.repoUrl.value),project=repoDrawerState.projectId;
+    if(!info?.cloneUrl?.startsWith('https://github.com/')){message.textContent='请先填写 GitHub HTTPS 地址';return}
+    const ticket=++version;
+    source=key();tree=null;render();message.textContent='正在读取分支目录…';button.disabled=true;
+    try{
+      const params=new URLSearchParams({repo:info.cloneUrl,branch:e.defaultBranch.value.trim()||'main'});
+      const result=await api('/api/projects/'+encodeURIComponent(project)+'/monorepo-paths?'+params,{silent:true,signal:controller.signal});
+      if(ticket!==version)return;
+      tree=result;render();
+    }catch(err){if(ticket===version)message.textContent=err.message}
+    finally{if(ticket===version)button.disabled=false}
+  };
+  render();
+}
+
 function repoDrawerPayload(f,info){
   const existing=(state.data.repositories||[]).find(r=>r.id===repoDrawerState.repoId)||{};
   const payload={...existing,id:existing.id||undefined,projectId:repoDrawerState.projectId,provider:info.provider||'gongfeng',name:f.elements.name.value.trim()||info.name,gongfengProjectId:info.project,webUrl:info.webUrl,cloneUrl:info.cloneUrl,defaultBranch:f.elements.defaultBranch.value.trim()||'main',integrateBranch:f.elements.integrateBranch.value.trim(),localPath:f.elements.localPath.value.trim(),repoUrl:f.elements.repoUrl.value.trim()};
   if(f.elements.monoEnabled){
-    const paths=field=>field.value.split(/[\n,，]/).map(x=>x.trim()).filter(Boolean);
-    payload.monorepo=f.elements.monoEnabled.checked?{root:f.elements.monoRoot.value.trim(),write:paths(f.elements.monoWrite),watch:paths(f.elements.monoWatch),prefix:f.elements.monoPrefix.value.trim()}:null;
+    payload.monorepo=f.elements.monoEnabled.checked?{root:f.elements.monoRoot.value.trim(),write:monoWritePaths(f.elements),files:monoPaths(f.elements.monoFiles),watch:monoPaths(f.elements.monoWatch),prefix:f.elements.monoPrefix.value.trim()}:null;
     if(payload.monorepo)payload.integrateBranch='';
   }
   const preferred=f.elements.preferredSandboxId?.value;

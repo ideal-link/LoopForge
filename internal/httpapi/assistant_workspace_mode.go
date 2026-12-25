@@ -54,7 +54,7 @@ func (h *assistantHandlers) workspaceRepositoryPrompt(s *AgentToolSession, root,
 	repositories := workspaceRepositoryHints(h.repo, s.ProjectID)
 	catalog := jsonObject(repositories)
 	if run, ok := h.repo.RunState(s.workspaceRun()); ok && len(run.ScopedRepositories()) > 0 {
-		heading = "本次是目录受限的 Monorepo 工作区，下列规则优先于一般 Git 指引。仓库已由平台检出，只在列出的工作目录下开发，不自行 clone、checkout、commit 或 push。其他目录可读。需要提交时使用 workbench_monorepo_submit，未经用户要求不推送。\n"
+		heading = "本次是目录受限的 Monorepo 工作区，下列规则优先于一般 Git 指引。仓库已由平台检出，可以同时修改全部授权目录和单独授权的根文件，不自行 clone、checkout、commit 或 push。其他目录可读。需要提交时使用 workbench_monorepo_submit，未经用户要求不推送。\n"
 		catalog = run.ScopePrompt()
 		return heading + catalog + "\n", "", nil
 	}

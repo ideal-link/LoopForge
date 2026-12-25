@@ -3058,3 +3058,26 @@ textarea.pw-input{height:auto;min-height:64px;padding:9px 12px;line-height:1.55;
 #monoFields[hidden],.pa-repo-branch-naming[hidden]{display:none}
 #monoFields textarea.pa-input{height:auto;resize:vertical;min-height:62px;padding:9px 11px}
 #monoFields .pa-field+.pa-field{margin-top:10px}
+
+/* Project membership selection above both project settings and the wizard. */
+.member-picker{box-sizing:border-box;width:min(480px,94vw);max-height:88dvh;padding:20px;border:1px solid var(--hui-border);border-radius:16px;background:var(--hui-surface);color:var(--hui-text);font-size:14px}
+.member-picker::backdrop{background:rgba(14,20,32,.42)}
+.member-picker :is(header,footer,.mp-bar){display:flex;align-items:center;justify-content:space-between;gap:12px}
+.member-picker h2{font-size:18px;margin:0}
+.member-picker p,.member-picker [role=status]{font-size:13px;color:var(--hui-muted);line-height:1.6}
+.member-picker input[type=search]{width:100%;box-sizing:border-box;background:var(--hui-surface);color:inherit;border:1px solid var(--hui-border);border-radius:8px;padding:10px 12px}
+.member-picker label,.mono-tree label{display:flex;gap:10px;align-items:center;cursor:pointer;padding:10px 8px;border-radius:8px;overflow-wrap:anywhere}
+.member-picker label[hidden],.mono-tree label[hidden]{display:none}
+.member-picker input[type=checkbox],.mono-tree input[type=checkbox]{margin:0;flex:none;cursor:pointer;width:16px;height:16px}
+.member-picker .mp-bar button{border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.member-picker button:disabled{opacity:.5;cursor:default}
+.member-picker .mp-people,.mono-tree{max-height:min(340px,40dvh);overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--hui-border);padding:4px 0}
+.member-picker .mp-people label:hover,.mono-tree label:hover{background:var(--hui-accent-soft)}
+.member-picker footer{margin-top:14px}
+#batchMembers{margin-left:6px}
+#monoFields [data-mono-summary]{padding:10px 12px;background:var(--hui-accent-soft);color:var(--hui-text);border-radius:8px;overflow-wrap:anywhere}
+#monoFields [hidden]{display:none!important}
+#monoFields .mono-tree{max-height:216px;margin-block:8px;font-size:13px}
+#monoFields .mono-tree label{padding:7px 5px}
+#monoFields .mono-tree label:has(input:disabled){opacity:.68;cursor:default}
+#monoFields input[type=search]{width:100%}

@@ -60,9 +60,9 @@
       const hook=location.origin+'/api/hooks/releases/'+enc(pid)+'/'+enc(repo.id);
       return `<details class="rl-config"><summary>配置${esc(e.name)}环境</summary>
         <div class="rl-row">${check('hosted','LoopForge 托管 Node.js',e.hosted)}${check('auto','推送时自动部署',e.auto)}${check('protected','部署前审批',e.protected,env==='prod')}${env==='dev'?check('preview','同仓库 PR 预览',e.preview):''}</div>
-        <div class="rl-grid">${field('branch','部署分支',e.branch||repo.defaultBranch||'main') }${repo.monorepo?'<label>项目目录（仓库设置）<code>'+esc(repo.monorepo.root)+'</code></label>':field('root','项目子目录',e.root,'留空使用仓库根目录') }${field('health','健康检查路径',e.health||'/')}${field('output','静态输出目录',e.output,'如 dist，留空执行 npm start')}
+        <div class="rl-grid">${field('branch','部署分支',e.branch||repo.defaultBranch||'main') }${repo.monorepo?'<label>部署入口（仓库设置）<code>'+esc(repo.monorepo.root)+'</code></label>':field('root','项目子目录',e.root,'留空使用仓库根目录') }${field('health','健康检查路径',e.health||'/')}${field('output','静态输出目录',e.output,'如 dist，留空执行 npm start')}
         <label>审批人或岗位<select class="select" data-field="reviewer">${opt('','项目所有者',who)}${members.map(id=>opt('u:'+id,person(id),who)).join('')}${Object.keys(project.positions||{}).map(k=>opt('p:'+k,'岗位 · '+k,who)).join('')}</select></label>${field('url','外部手动部署地址',e.url,'仅手动登记时使用')}</div>
-        <p>启用托管即授权平台用你的 GitHub 凭据读取此仓库。域名生效后，应用与预览可公开访问。使用 Node.js 22。${repo.monorepo?'仓库根目录支持 npm workspaces（package-lock.json v2/v3）或 pnpm（锁文件 v9）。检测到本地 Turbo 和 turbo.json 时按项目构建。可写目录与额外监听路径参与自动部署判断。':'使用 package-lock.json、npm ci、可选 build。'}动态应用用 npm start 监听 PORT=3000，构建脚本与运行环境均无外网。</p>
+        <p>启用托管即授权平台用你的 GitHub 凭据读取此仓库。域名生效后，应用与预览可公开访问。使用 Node.js 22。${repo.monorepo?'仓库根目录支持 npm workspaces（package-lock.json v2/v3）或 pnpm（锁文件 v9）。检测到本地 Turbo 和 turbo.json 时按项目构建。所有可写目录、已授权根文件与额外监听路径参与部署判断，每次构建当前入口。':'使用 package-lock.json、npm ci、可选 build。'}动态应用用 npm start 监听 PORT=3000，构建脚本与运行环境均无外网。</p>
         <p>生产和回滚需要审批。手动发起时，审批人须与发起人不同。环境设置单独保存。</p>
         ${btn('configure','保存环境','',true)}</details>
         <details><summary>GitHub 自动部署 · ${data.hook?'已生成密钥':'未连接'}</summary>
