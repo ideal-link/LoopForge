@@ -49,3 +49,27 @@ recreates only the platform service and restores the prior configuration
 if the readiness or image checks fail. It retains the previous compact
 release. To roll back a compatible update, activate that tag again.
 It never removes pre-migration images, running containers or volumes.
+
+## Shared sandbox tools
+
+The full and compact builders generate `/app/loopforge-toolchain.sha256`
+from Node, npm packages (including CLI launchers), and relocatable Python.
+The compact image also exposes the directory name in its
+`io.loopforge.toolchain` label. An application rebuild with unchanged
+tools reuses the existing read-only sandbox mount. If the copied layout
+changes, update the digest schema in `scripts/toolchain_digest.py`.
+Legacy images continue to use their revision directory.
+
+For a single compact deployment, install `scripts/storage-maintenance.py`
+as the host's loopforge-storage timer executable. Set
+`LOOPFORGE_COMPACT_TOOLCHAINS=1` on that service and allow writes to
+`$LOOPFORGE_DATA_DIR/cli/toolchain` in addition to the existing storage
+paths. The timer needs host Docker and process visibility. All retained
+compact images, explicit mounts and live process references protect their
+keys. A published toolchain outside that set is retired after a day of
+observed inactivity under the shared writer lock. The timer skips symlink
+directories, unknown names and incomplete copies. Leave the option off
+for non-compact hosts or data shared across Docker daemons.
+
+Run `python3 -B scripts/test_toolchain_storage.py` for the digest and
+retention checks.

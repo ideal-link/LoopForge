@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"debug/elf"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -17,7 +18,7 @@ import (
 // native CLIs and their hooks need. The platform container cannot bind paths
 // of its own image into a sibling container, so it copies its Node.js prefix,
 // the CLIs bundled there and a relocatable Python into the host-visible CLI
-// directory once per platform build. Sandboxes mount it read-only and append
+// directory once per toolchain digest. Sandboxes mount it read-only and append
 // it to PATH, so a tool shipped by the image still wins.
 const toolchainEnv = "AGENTFLOW_TOOLCHAIN"
 
@@ -143,8 +144,17 @@ func readyToolchainDir() string {
 }
 
 func toolchainKey() string {
+	// Generated from the immutable Node, Python and CLI files at image build
+	// time. Older images and local fixtures still use the revision fallback.
+	marker := filepath.Join(filepath.Dir(toolchainCommitFile), "loopforge-toolchain.sha256")
+	if data, err := os.ReadFile(marker); err == nil {
+		key := strings.TrimSpace(string(data))
+		if _, err := hex.DecodeString(key); len(key) == 64 && err == nil {
+			return "tc-v1-" + strings.ToLower(key)
+		}
+	}
 	if data, err := os.ReadFile(toolchainCommitFile); err == nil {
-		if key := strings.TrimSpace(string(data)); key != "" && !strings.ContainsAny(key, "/\\ \t\r\n") {
+		if key := strings.TrimSpace(string(data)); key != "" && key != "." && key != ".." && !strings.ContainsAny(key, "/\\ \t\r\n") {
 			return key
 		}
 	}

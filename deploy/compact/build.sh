@@ -32,10 +32,17 @@ for helper in agentflow-mcp loopforge-account agentflow-{runner,gate-mcp}-{linux
     install -Dm755 "$src" "$tmp/app/bin/$helper"
 done
 printf '%s\n' "$rev" >"$tmp/app/loopforge-commit"
+# Fingerprint only the immutable runtime. No toolchain scan at sandbox startup.
+runtime=$(docker image inspect -f '{{.Id}}' "$base")
+digest=$(docker run -i --rm --network none --read-only --entrypoint python3 "$runtime" -B - < "$here/../../scripts/toolchain_digest.py")
+[[ $digest =~ ^[0-9a-f]{64}$ ]]
+printf '%s\n' "$digest" >"$tmp/app/loopforge-toolchain.sha256"
 docker build --pull=false -f "$here/Dockerfile" -t "$tag" \
-  --build-arg RELEASE_VERSION="$version" --build-arg REVISION="$rev" --build-arg BUILD_DATE="$(date -u +%FT%TZ)" "$tmp"
+  --label "io.loopforge.toolchain=tc-v1-$digest" --build-arg RELEASE_VERSION="$version" --build-arg REVISION="$rev" --build-arg BUILD_DATE="$(date -u +%FT%TZ)" "$tmp"
 [[ $(docker image inspect -f '{{len .RootFS.Layers}}' "$tag") == 3 ]]
+[[ $(docker image inspect -f '{{range .RootFS.Layers}}{{println .}}{{end}}' "$tag" | sed -n '1,2p') == "$(docker image inspect -f '{{range .RootFS.Layers}}{{println .}}{{end}}' "$runtime")" ]]
 docker run --rm --network none --entrypoint sh "$tag" -ec '
+  test "$(cat /app/loopforge-toolchain.sha256)" = "$3"
   test -x /app/bin/agentflow
   test -s /app/bin/library_extract.py
   test -x /usr/local/bin/agy.native
@@ -45,7 +52,7 @@ docker run --rm --network none --entrypoint sh "$tag" -ec '
   codex --version
   agy --version
   for tool in bwrap pdftotext docker python3; do command -v "$tool"; done
-' sh "$rev" "$version"
+' sh "$rev" "$version" "$digest"
 after=$(cache_ids)
 mapfile -t created < <(comm -13 <(echo "$before") <(echo "$after"))
 # Multiple new COPY steps indicate concurrent builds. Leave their cache alone.

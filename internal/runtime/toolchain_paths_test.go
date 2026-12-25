@@ -415,3 +415,38 @@ func TestToolchainCLIExecEnvOnlyForCustomImages(t *testing.T) {
 		t.Fatalf("no platform toolchain: exec env = %v, want none", got)
 	}
 }
+
+func TestToolchainDigestReusesAcrossAppBuilds(t *testing.T) {
+	prefix := writeToolchainFixture(t)
+	useToolchainFixture(t, prefix, t.TempDir())
+	marker := filepath.Join(prefix, "loopforge-toolchain.sha256")
+	write := func(file, value string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(value+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := strings.Repeat("a", 64)
+	write(marker, first)
+	dir, err := RuntimeToolchainDir()
+	if err != nil || filepath.Base(dir) != "tc-v1-"+first {
+		t.Fatalf("content key: %q %v", dir, err)
+	}
+	write(toolchainCommitFile, "another-revision")
+	if other, err := RuntimeToolchainDir(); err != nil || other != dir || readyToolchainDir() != dir {
+		t.Fatalf("did not reuse shared toolchain: %q %v", other, err)
+	}
+	write(marker, strings.Repeat("b", 64))
+	if readyToolchainDir() != "" {
+		t.Fatal("changed content reused old tools")
+	}
+	if other, err := RuntimeToolchainDir(); err != nil || other == dir {
+		t.Fatalf("new toolchain: %q %v", other, err)
+	}
+	for _, invalid := range []string{"", "../bad", strings.Repeat("z", 64), first[:63]} {
+		write(marker, invalid)
+		if key := toolchainKey(); key != "another-revision" {
+			t.Fatalf("invalid marker became %q", key)
+		}
+	}
+}

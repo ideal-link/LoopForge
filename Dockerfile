@@ -54,6 +54,8 @@ RUN case "${TARGETARCH:-amd64}" in \
  && rm -f /tmp/python.tar.gz \
  && rm -rf /app/python/share/terminfo \
  && /app/python/bin/python3 -c 'import json,urllib.request,ctypes'
+RUN --mount=type=bind,source=scripts/toolchain_digest.py,target=/tmp/toolchain_digest.py,ro \
+    python3 -B /tmp/toolchain_digest.py > /app/loopforge-toolchain.sha256
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 WORKDIR /app
