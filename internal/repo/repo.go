@@ -179,6 +179,7 @@ type Store struct {
 	*deps
 	*CatalogRepo
 	*ProjectsRepo
+	*ReleasesRepo
 	*ProjectCredentialsRepo
 	*BusinessDomainsRepo
 	*IssuesRepo
@@ -215,6 +216,7 @@ func newStore(db *gorm.DB) *Store {
 	s.BusinessDomainsRepo = &BusinessDomainsRepo{deps: d}
 	s.GitHTTPHostTrustRepo = &GitHTTPHostTrustRepo{deps: d}
 	s.UsersRepo = &UsersRepo{deps: d, gitHTTPHosts: s.GitHTTPHostTrustRepo}
+	s.ReleasesRepo = &ReleasesRepo{deps: d, projects: s.ProjectsRepo, users: s.UsersRepo}
 	s.BotInteractionsRepo = &BotInteractionsRepo{deps: d}
 	s.TokensRepo = &TokensRepo{deps: d, users: s.UsersRepo}
 	s.AssistantRepo = &AssistantRepo{deps: d, users: s.UsersRepo}

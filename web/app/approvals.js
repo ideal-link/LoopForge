@@ -1028,7 +1028,7 @@ function bindQuestionApprovals(host,rows){
   }
 }
 async function renderApprovals(background=false){
-  const questionRequest=refreshQuestionInbox();
+  const questionRequest=refreshQuestionInbox(),releaseRequest=globalThis.refreshReleaseInbox?.()||[];
   if(!background){try{const ticket=issueSnapshotTicket(),[runs,tasks,issues]=await Promise.all([api('/api/runs'),api('/api/tasks'),api('/api/issues')]);applyIssueSnapshot(ticket,{runs,tasks,issues})}catch(e){toast(e.message,'err')}}
   const items=(await Promise.all(approvalItems().map(async summary=>{
     const cached=cachedRun(summary.id);
@@ -1046,13 +1046,13 @@ async function renderApprovals(background=false){
     }catch(e){}
     return summary;
   }))).filter(r=>(r.status==='waiting'||r.status==='running')&&gateInboxMatch(r,Number(state.currentUser?.id)));
-  const questions=await questionRequest;
-  $('#approvalLiveState').classList.toggle('active',items.length+questions.length>0);
+  const questions=await questionRequest,releases=await releaseRequest;
+  $('#approvalLiveState').classList.toggle('active',items.length+questions.length+releases.length>0);
   const updated=$('#approvalLiveState [data-updated]');if(updated)updated.textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}`;
   updateApprovalBadge();
   paintApprovalReminderButton();
   const overdue=items.filter(run=>approvalOverdue(run)).length;
-  $('#approvalStats').innerHTML=`<span class="issue-stat"><b>${items.length+questions.length}</b> 条待确认</span>${overdue?`<span class="issue-stat approval-overdue" data-i18n-data>${lfT(`${overdue} 条等待超过 1 小时`,`${overdue} waiting at least an hour`)}</span>`:''}`;
+  $('#approvalStats').innerHTML=`<span class="issue-stat"><b>${items.length+questions.length+releases.length}</b> 条待确认</span>${overdue?`<span class="issue-stat approval-overdue" data-i18n-data>${lfT(`${overdue} 条等待超过 1 小时`,`${overdue} waiting at least an hour`)}</span>`:''}`;
   state.approvalItems=items;pruneApprovalSelection(items);
   const batch=$('#approvalBatch');
   if(batch){batch.innerHTML=approvalBatchBarHTML(items);batch.hidden=!batch.innerHTML;bindApprovalBatch()}
@@ -1065,7 +1065,7 @@ async function renderApprovals(background=false){
       start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection
     });
   });
-  host.innerHTML=questions.map(questionApprovalCard).join('')+items.map(approvalCardHTML).join('')||`<div class="approval-empty"><div class="empty-box"><span class="ap-empty-icon">${huiIcon('check')}</span><b>没有需要你拍板的需求</b><p>流程停在人工确认节点时会出现在这里。</p></div></div>`;
+  host.innerHTML=releases.map(globalThis.releaseInboxCard||String).join('')+questions.map(questionApprovalCard).join('')+items.map(approvalCardHTML).join('')||`<div class="approval-empty"><div class="empty-box"><span class="ap-empty-icon">${huiIcon('check')}</span><b>没有需要你拍板的需求</b><p>流程停在人工确认节点时会出现在这里。</p></div></div>`;
   host.querySelectorAll('[data-ap-note-key]').forEach(card=>{
     const draft=drafts.get(card.dataset.apNoteKey);
     const field=card.querySelector('[data-human-context]');

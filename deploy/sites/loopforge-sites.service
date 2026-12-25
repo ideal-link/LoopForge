@@ -1,0 +1,16 @@
+[Unit]
+Description=LoopForge Node.js application host
+After=docker.service
+Requires=docker.service
+
+[Service]
+ExecStart=/usr/local/libexec/loopforge-sites
+EnvironmentFile=-/etc/default/loopforge-sites
+Restart=on-failure
+RestartSec=5
+MemoryMax=2200M
+CPUQuota=120%
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

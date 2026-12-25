@@ -81,6 +81,7 @@ type Server struct {
 	platformSetting *platformSettingsHandlers
 	httpHostTrust   *gitHTTPHostTrustHandlers
 	projects        *projectsHandlers
+	releases        *releaseHandlers
 	credentials     *projectCredentialsHandlers
 	insights        *insightsHandlers
 	businessDomains *businessDomainsHandlers
@@ -178,6 +179,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		businessDomains: &businessDomainsHandlers{deps: d},
 		insights:        &insightsHandlers{deps: d},
 		projects:        &projectsHandlers{deps: d},
+		releases:        &releaseHandlers{deps: d},
 		credentials:     &projectCredentialsHandlers{deps: d},
 		mcp:             &mcpHandlers{deps: d},
 		market:          &marketHandlers{deps: d},
@@ -242,6 +244,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		c.JSON(http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	})
 	g.Use(logging(), securityHeaders(), cors(), gzipMaybe(), requestLanguage())
+	g.POST("/api/hooks/releases/:id/:repository", api.releases.webhook)
 	g.Use(api.tokens.userAccessAuth())
 	if basicUser != "" && basicPass != "" {
 		g.Use(basicAuth(basicUser, basicPass))
@@ -352,6 +355,10 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		}
 	}
 	api.runs.assistant = asst
+	api.releases.assistant = asst
+	if bg != nil && bg.sopDetectionContext != nil {
+		runAfterGate(bg.gate(), func() { go api.releases.process(bg.sopDetectionContext) })
+	}
 	api.runners.assistant = asst
 	api.schedule.assistant = asst
 	api.notifications.service.GenerateReport = asst.generateSOPReport
@@ -438,6 +445,9 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.PUT("/api/projects", api.projects.projects)
 	g.POST("/api/projects", api.projects.projects)
 	g.GET("/api/projects/:id", api.projects.project)
+	g.GET("/api/projects/:id/releases", api.releases.releases)
+	g.POST("/api/projects/:id/releases", api.releases.releases)
+	g.GET("/api/release-inbox", api.releases.inbox)
 	g.GET("/api/projects/:id/credentials", api.credentials.list)
 	g.POST("/api/projects/:id/credentials", api.credentials.save)
 	g.PUT("/api/projects/:id/credentials/:credentialId", api.credentials.save)

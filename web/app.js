@@ -2596,7 +2596,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const pollQuestions=()=>{
     if(document.hidden||!state.currentUser?.id)return;
     if(state.currentView==='approvals')void renderApprovals(true);
-    else void refreshQuestionInbox();
+    else {void refreshQuestionInbox();void globalThis.refreshReleaseInbox?.()}
   };
   window.setTimeout(pollQuestions,3500);
   window.setInterval(pollQuestions,20000);
