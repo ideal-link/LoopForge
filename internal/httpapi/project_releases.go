@@ -116,7 +116,7 @@ func (h *releaseHandlers) releases(c *gin.Context) {
 		for i := range book.Operations {
 			book.Operations[i].Binding = ""
 		}
-		c.JSON(200, gin.H{"book": book, "issues": issues, "canApprove": permissions, "sites": sites, "hook": hasHook, "slug": slug, "owner": actor == p.OwnerID, "manager": domain.ReleaseManager(p, actor), "writer": p.HasWritableMember(actor)})
+		c.JSON(200, gin.H{"book": book, "issues": issues, "canApprove": permissions, "sites": sites, "moduleGate": hasHook && book.ModuleGate != "" && book.ModuleGate == r.ModuleRevision(), "hook": hasHook, "slug": slug, "owner": actor == p.OwnerID, "manager": domain.ReleaseManager(p, actor), "writer": p.HasWritableMember(actor)})
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
@@ -126,6 +126,22 @@ func (h *releaseHandlers) releases(c *gin.Context) {
 	}
 	if in.Revision < 0 || book.Revision != in.Revision {
 		releaseFailure(c, 409, repo.ErrReleaseStale.Error())
+		return
+	}
+	if in.Action == "recheck" {
+		if actor != p.OwnerID || r.Monorepo == nil || len(r.Monorepo.Modules) == 0 {
+			releaseFailure(c, 403, "仅项目所有者可核验")
+			return
+		}
+		hook := ""
+		if book.ModuleGate == r.ModuleRevision() && book.HookOwner == actor && book.HookSlug == slug {
+			hook = book.Hook
+		}
+		if err := h.refreshModules(c.Request.Context(), p, r, actor, in.ID, hook); err != nil {
+			releaseFailure(c, 409, err.Error())
+			return
+		}
+		c.JSON(200, gin.H{"ok": true})
 		return
 	}
 	in.Notes = redactSecretValues(strings.TrimSpace(in.Notes))
@@ -166,6 +182,18 @@ func (h *releaseHandlers) releases(c *gin.Context) {
 			return repo.ErrReleaseStale
 		}
 		switch in.Action {
+		case "module-on", "module-off":
+			if locked.OwnerID != actor {
+				return repo.ErrReleaseAccess
+			}
+			b.ModuleGate = ""
+			if in.Action == "module-on" {
+				if b.Hook == "" || b.HookOwner != actor || b.HookSlug != slug || current.Monorepo == nil || len(current.Monorepo.Modules) == 0 || !current.Monorepo.Same(r.Monorepo) {
+					return errors.New("请先配置模块及当前所有者的 Webhook 密钥")
+				}
+				b.ModuleGate = current.ModuleRevision()
+			}
+			return nil
 		case "rotate":
 			if locked.OwnerID != actor {
 				return repo.ErrReleaseAccess

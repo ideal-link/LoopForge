@@ -1156,20 +1156,34 @@
           <label class="pa-field-l"><input type="checkbox" name="monoEnabled" aria-controls="monoFields"> Monorepo · 多目录协作</label>
           <p class="pa-fs-hint">同一项目可同时修改前端、后端和共享包，共用一个工作区和分支。仅支持平台云端非特权 Docker，未授权目录可读。</p>
           <div id="monoFields" hidden>
-            <label class="pa-field"><span class="pa-field-l">主应用目录 · 默认可写，作为托管部署入口</span>
+            <label class="pa-field"><span class="pa-field-l">工作目录 · 托管部署入口，模块模式下单独分配写权限</span>
               <input class="pa-input mono" name="monoRoot" placeholder="apps/web" autocomplete="off"></label>
+            <label class="pa-field-l"><input type="checkbox" name="moduleMode" aria-controls="moduleRules"> 按模块分配权限</label>
+            <div id="moduleRules" hidden>
+              <p class="pa-fs-hint">一个模块可含多个目录和根配置文件，路径不可重叠。未分配路径只读。多个项目绑定同一仓库时，可复制模块清单并分别授权。</p>
+              <div data-module-import hidden><select class="pa-input" aria-label="复制同仓模块清单"></select><button type="button" class="button ghost small">复制为只读</button></div>
+              <div data-module-rows></div>
+              <button type="button" class="button ghost small" data-module-add>添加模块</button>
+              <p class="pa-fs-hint">协作允许直接开发，合并需该模块任一负责人同意。受保护模块仅维护可写，仍需其他负责人审核。CI 配置始终只读。回归检查填写 GitHub Actions 任务名，包含下游依赖方。保存后到发布中心连接 GitHub。</p>
+              <p class="pa-fs-hint">同一所有者的项目中，维护目录在其他项目只能只读或协作，协作需沿用负责人和检查项。受保护目录仅维护方可改。</p>
+              <button class="button ghost small" type="button" data-codeowners>导出 CODEOWNERS 片段</button>
+              <p class="pa-fs-hint" data-module-summary aria-live="polite"></p>
+              <label class="pa-field" data-module-target><span class="pa-field-l">从仓库选择路径添加到</span><select class="pa-input"></select></label>
+            </div>
             <div data-mono-picker>
               <button type="button" class="button ghost small">从 GitHub 选择目录和根文件</button>
               <p class="pa-fs-hint" role="status" aria-live="polite"></p>
               <input type="search" hidden class="pa-input" aria-label="筛选仓库路径" placeholder="搜索路径，如 api 或 shared">
               <div class="mono-tree" hidden></div>
             </div>
+            <div data-simple-paths>
             <label class="pa-field"><span class="pa-field-l">其他可写目录 · 每行一个</span>
               <textarea class="pa-input mono" rows="3" name="monoWrite" placeholder="apps/api&#10;packages/shared"></textarea></label>
             <label class="pa-field"><span class="pa-field-l">单独授权根文件 · 每行一个，可留空</span>
               <textarea class="pa-input mono" rows="2" name="monoFiles" placeholder="package.json&#10;pnpm-lock.yaml"></textarea>
               <span class="pa-fs-hint">仅支持仓库已有的项目配置、依赖清单和锁文件。文件可原地修改，不支持重命名或删除。</span></label>
             <p class="pa-fs-hint" data-mono-summary></p>
+            </div>
             <label class="pa-field"><span class="pa-field-l">额外触发部署的路径 · 每行一个</span>
               <textarea class="pa-input mono" rows="3" name="monoWatch" placeholder="packages/ui&#10;packages/shared&#10;package-lock.json"></textarea>
               <span class="pa-fs-hint">所有可写目录和已授权根文件均参与部署触发。此处只增加监听，不授予写入权限。</span></label>

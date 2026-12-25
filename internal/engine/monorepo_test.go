@@ -74,7 +74,11 @@ func TestMonorepoConversation(t *testing.T) {
 	if err := s.PutProject(p); err != nil {
 		t.Fatal(err)
 	}
-	r := domain.Repository{ID: "mono-r", ProjectID: p.ID, Name: "product", CloneURL: remote, DefaultBranch: "master", Monorepo: &domain.MonorepoPolicy{Root: "apps/admin", Write: []string{"apps/admin", "apps/api", "packages/shared"}, Files: []string{"package.json"}}}
+	r := domain.Repository{ID: "mono-r", ProjectID: p.ID, Name: "product", CloneURL: remote, DefaultBranch: "master", Monorepo: &domain.MonorepoPolicy{Root: "apps/admin", Modules: []domain.CodeModule{
+		{Name: "admin", Paths: []string{"apps/admin", "apps/api", "package.json"}, Access: "write", Depends: []string{"shared"}, Checks: []string{"admin-test"}},
+		{Name: "shop", Paths: []string{"apps/shop"}, Access: "read", Protected: true, Depends: []string{"shared"}, Checks: []string{"shop-test"}},
+		{Name: "shared", Paths: []string{"packages/shared"}, Access: "contribute", Owners: []string{"owner"}},
+	}}}
 	if err := r.Monorepo.Normalize(p.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +125,19 @@ func TestMonorepoConversation(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(root, dir, "apps/admin/index.js"), []byte("changed"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err = os.WriteFile(filepath.Join(root, dir, "packages/shared/index.js"), []byte("changed"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	heads, err := e.PushConversationWorkspace(ctx, run.ID, 1, "demo", "demo@example.com", "update", "")
 	if err != nil || len(heads) != 1 {
 		t.Fatalf("push %v %v", heads, err)
+	}
+	book, err := s.ReleaseBook(p.ID, r.ID)
+	if err != nil || len(book.Changes) != 1 || len(book.Changes[0].Checks) != 2 || len(book.Changes[0].Reviews) != 1 || book.Changes[0].SHA != heads[0].Head || book.Changes[0].Policy != r.ModuleRevision() {
+		t.Fatalf("ledger %+v %v", book.Changes, err)
+	}
+	another, err := e.StartConversationWorkspace("other", actor, sandbox.ID)
+	if err != nil || another.Repository.WorkBranch == run.Repository.WorkBranch || e.RunWorkspace(another.ID) == root {
+		t.Fatal("task workspace reused", err)
 	}
 }

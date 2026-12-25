@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,11 +13,12 @@ import (
 // MonorepoPolicy is absent for legacy bindings. Paths are repository-relative,
 // slash-separated directory names, not shell globs.
 type MonorepoPolicy struct {
-	Root   string   `json:"root"`
-	Write  []string `json:"write"`
-	Files  []string `json:"files,omitempty"`
-	Watch  []string `json:"watch"`
-	Prefix string   `json:"prefix"`
+	Modules []CodeModule `json:"modules,omitempty"`
+	Root    string       `json:"root"`
+	Write   []string     `json:"write"`
+	Files   []string     `json:"files,omitempty"`
+	Watch   []string     `json:"watch"`
+	Prefix  string       `json:"prefix"`
 }
 
 var monoPart = regexp.MustCompile(`^[\pL\pN_@.][\pL\pN_.@+-]*$`)
@@ -59,11 +61,15 @@ func (m *MonorepoPolicy) Normalize(project string) error {
 	if !ValidMonoPath(m.Root) {
 		return fmt.Errorf("请输入仓库内的项目目录，例如 apps/admin")
 	}
-	if len(m.Write) == 0 {
+	if m.Modules != nil {
+		if err := m.compileModules(); err != nil {
+			return err
+		}
+	} else if len(m.Write) == 0 {
 		m.Write = []string{m.Root}
 	}
-	if len(m.Write) > 16 || len(m.Watch) > 64 {
-		return fmt.Errorf("可写目录最多 16 个，发布监听路径最多 64 个")
+	if len(m.Write) > 64 || len(m.Modules) == 0 && len(m.Write) > 16 || len(m.Watch) > 64 {
+		return fmt.Errorf("可写目录最多 16 个，模块模式下最多 64 个，发布监听路径最多 64 个")
 	}
 	for _, list := range [][]string{m.Write, m.Watch} {
 		for i, s := range list {
@@ -89,7 +95,7 @@ func (m *MonorepoPolicy) Normalize(project string) error {
 			}
 		}
 	}
-	if !m.Writable(m.Root + "/file") {
+	if len(m.Modules) == 0 && !m.Writable(m.Root+"/file") {
 		return fmt.Errorf("项目工作目录必须在可写范围内")
 	}
 	m.Prefix = strings.TrimSuffix(strings.TrimSpace(m.Prefix), "/")
@@ -147,7 +153,7 @@ func (m *MonorepoPolicy) Same(other *MonorepoPolicy) bool {
 	if m == nil || other == nil {
 		return m == other
 	}
-	return m.Root == other.Root && m.Prefix == other.Prefix && slices.Equal(m.Write, other.Write) && slices.Equal(m.Files, other.Files) && slices.Equal(m.Watch, other.Watch)
+	return reflect.DeepEqual(m.Modules, other.Modules) && m.Root == other.Root && m.Prefix == other.Prefix && slices.Equal(m.Write, other.Write) && slices.Equal(m.Files, other.Files) && slices.Equal(m.Watch, other.Watch)
 }
 func (r Run) ScopedRepositories() []RepositoryContext {
 	var out []RepositoryContext
@@ -175,7 +181,17 @@ func (r Run) ScopePrompt() string {
 	var text strings.Builder
 	for _, rc := range r.ScopedRepositories() {
 		allowed := strings.Join(rc.Monorepo.Write, ", ")
-		if rc.ReadOnly {
+		if len(rc.Monorepo.Modules) > 0 {
+			task := r.ExecutionContext.IssueID
+			if task == "" {
+				task = r.ID
+			}
+			fmt.Fprintf(&text, "项目 %s，任务 %s，运行 %s。\n", r.ExecutionContext.ProjectID, task, r.ID)
+			if !rc.ReadOnly {
+				text.WriteString(rc.Monorepo.modulePrompt())
+			}
+		}
+		if rc.ReadOnly || allowed == "" {
 			allowed = "无"
 		}
 		fmt.Fprintf(&text, "仓库 %s 位于 %s，主应用目录 %s。可写目录（相对于仓库根）[%s]，工作分支 %s。\n", rc.RepositoryID, rc.WorkspaceDir, rc.Monorepo.Root, allowed, rc.WorkBranch)

@@ -249,8 +249,8 @@ func prepareRepository(ctx context.Context, workspace string, repository domain.
 			return clearErr
 		}
 		if retryErr := clone(baseBranch, false); retryErr != nil {
-			if gitwork.UsesSSH(ctx) {
-				return retryErr // An SSH checkout never initializes a remote branch.
+			if gitwork.UsesSSH(ctx) || repository.Monorepo != nil {
+				return retryErr // Neither SSH nor scoped checkouts may initialize remote branches.
 			}
 			if seeded, seedErr := seedEmptyRepository(ctx, workspace, cloneRemoteForGit(ctx, remote), repository.DefaultBranch, baseBranch, reset); seeded {
 				if seedErr != nil {

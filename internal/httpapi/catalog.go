@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"agentflow/internal/domain"
@@ -93,6 +94,7 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 	}
 	var body struct {
 		domain.Repository
+		RemoveModules      bool            `json:"removeModules"`
 		Scope              json.RawMessage `json:"monorepo"`
 		RepoURL            string          `json:"repoUrl"`
 		URL                string          `json:"url"`
@@ -125,6 +127,10 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 		return
 	}
 	if !h.canManageProjectRepositories(c, v.ProjectID) {
+		return
+	}
+	if existing.Monorepo != nil && len(existing.Monorepo.Modules) > 0 && (v.Monorepo == nil || len(v.Monorepo.Modules) == 0) && !body.RemoveModules {
+		releaseFailure(c, 409, "此仓库已有模块权限，请刷新页面后明确关闭模块模式")
 		return
 	}
 	if body.PreferredSandboxID != nil {
@@ -349,6 +355,9 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 	h.saveRepository(c, v)
 }
 
+// Serialize catalog comparisons and writes on a platform instance.
+var moduleBindingMu sync.Mutex
+
 func (h *catalogHandlers) saveRepository(c *gin.Context, v domain.Repository) {
 	if v.Monorepo != nil {
 		if githubSlug(v) == "" || !strings.HasPrefix(v.CloneURL, "https://github.com/") || v.LocalPath != "" {
@@ -359,8 +368,20 @@ func (h *catalogHandlers) saveRepository(c *gin.Context, v domain.Repository) {
 			releaseFailure(c, 400, err.Error())
 			return
 		}
+		moduleBindingMu.Lock()
+		defer moduleBindingMu.Unlock()
+		project, _ := h.repo.Project(v.ProjectID)
 		for _, other := range h.repo.Repositories() {
-			if other.ID != v.ID && other.Monorepo != nil && githubSlug(other) == githubSlug(v) && (strings.HasPrefix(other.Monorepo.Prefix, v.Monorepo.Prefix) || strings.HasPrefix(v.Monorepo.Prefix, other.Monorepo.Prefix)) {
+			if other.ID == v.ID || other.Monorepo == nil || githubSlug(other) != githubSlug(v) {
+				continue
+			}
+			if !v.Monorepo.CompatibleOwners(other.Monorepo) {
+				if peer, ok := h.repo.Project(other.ProjectID); ok && project.OwnerID > 0 && peer.OwnerID == project.OwnerID {
+					releaseFailure(c, 409, "同一所有者的其他项目已配置模块维护范围。请检查路径，协作应使用相同负责人并保留维护方检查，受保护路径只能由维护方写入")
+					return
+				}
+			}
+			if strings.HasPrefix(other.Monorepo.Prefix, v.Monorepo.Prefix) || strings.HasPrefix(v.Monorepo.Prefix, other.Monorepo.Prefix) {
 				releaseFailure(c, 409, "该仓库已有相同或重叠的工作分支前缀，请更换")
 				return
 			}

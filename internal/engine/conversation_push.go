@@ -91,9 +91,18 @@ func (e *Engine) PushConversationWorkspace(ctx context.Context, runID string, re
 			return heads, err
 		}
 		ensureGitIdentity(ctx, dir)
+		var impact *domain.ModuleImpact
 		var head string
 		var err error
-		if rc.Monorepo != nil {
+		if rc.Monorepo != nil && len(rc.Monorepo.Modules) > 0 {
+			if err := e.repo.CheckRunScope(run); err != nil {
+				return heads, err
+			}
+			head, impact, err = gitwork.PushModules(ctx, dir, rc, message)
+			if err == nil && impact == nil {
+				continue
+			}
+		} else if rc.Monorepo != nil {
 			head, err = gitwork.PushScoped(ctx, dir, rc, message)
 		} else if rc.RequireExistingWorkBranch {
 			head, err = gitwork.PushExistingWorkBranch(ctx, dir, rc.WorkBranch, message)
@@ -106,7 +115,22 @@ func (e *Engine) PushConversationWorkspace(ctx context.Context, runID string, re
 		if head == "" {
 			head, _ = gitwork.RevParse(ctx, dir, "HEAD")
 		}
-		entry := domain.RunnerWorkBranchHead{RepositoryID: rc.RepositoryID, Name: rc.Name, WorkBranch: rc.WorkBranch, Head: head}
+		if impact != nil {
+			if head == "" {
+				return heads, errors.New("无法确认模块提交版本")
+			}
+			err = e.repo.EditReleaseBook(run.ExecutionContext.ProjectID, rc.RepositoryID, requesterID, -1, func(_ domain.Project, r domain.Repository, b *domain.ReleaseBook) error {
+				if !r.Monorepo.Same(rc.Monorepo) || r.CloneURL != rc.CloneURL || r.DefaultBranch != rc.DefaultBranch {
+					return errors.New("模块规则已变化")
+				}
+				b.RecordChange(domain.ModuleChange{ModuleImpact: *impact, RunID: run.ID, Branch: rc.WorkBranch, SHA: head, Policy: r.ModuleRevision(), State: "pending", Detail: "等待关联 GitHub PR"})
+				return nil
+			})
+			if err != nil {
+				return heads, fmt.Errorf("分支已推送，登记审核失败：%w", err)
+			}
+		}
+		entry := domain.RunnerWorkBranchHead{Impact: impact, RepositoryID: rc.RepositoryID, Name: rc.Name, WorkBranch: rc.WorkBranch, Head: head}
 		if sharedTarget != "" {
 			merged, conflicts, mergeErr := gitwork.MergeWorkIntoSharedBranch(ctx, dir, rc.WorkBranch, sharedTarget)
 			if mergeErr != nil {

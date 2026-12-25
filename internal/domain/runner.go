@@ -976,10 +976,11 @@ type RunnerAlignResult struct {
 }
 
 type RunnerWorkBranchHead struct {
-	RepositoryID string `json:"repositoryId,omitempty"`
-	Name         string `json:"name,omitempty"`
-	WorkBranch   string `json:"workBranch"`
-	Head         string `json:"head"`
+	Impact       *ModuleImpact `json:"impact,omitempty"`
+	RepositoryID string        `json:"repositoryId,omitempty"`
+	Name         string        `json:"name,omitempty"`
+	WorkBranch   string        `json:"workBranch"`
+	Head         string        `json:"head"`
 	// SharedBranch and SharedHead report an extra direct push of the work
 	// branch into a shared branch; an empty SharedHead means the shared
 	// branch already contained the work branch.

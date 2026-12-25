@@ -3081,3 +3081,11 @@ textarea.pw-input{height:auto;min-height:64px;padding:9px 12px;line-height:1.55;
 #monoFields .mono-tree label{padding:7px 5px}
 #monoFields .mono-tree label:has(input:disabled){opacity:.68;cursor:default}
 #monoFields input[type=search]{width:100%}
+#moduleRules .lf-module{display:grid;gap:10px;min-width:0;padding:12px;margin:10px 0;border:1px solid var(--hui-border);border-radius:10px}
+#moduleRules .lf-module-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,.7fr) auto;align-items:end;gap:8px}
+#moduleRules label{display:grid;gap:5px;font-size:12px;min-width:0}
+#moduleRules .lf-protect,#moduleRules [data-module-import]:not([hidden]){display:flex;align-items:center;gap:6px}
+#moduleRules .pa-input{width:100%;min-width:0}
+#moduleRules [data-module-summary]{overflow-wrap:anywhere;color:var(--hui-accent)}
+#moduleRules [data-module-target]{margin-bottom:10px}
+@media(max-width:480px){#moduleRules .lf-module-head{grid-template-columns:minmax(0,1fr) 88px}#moduleRules .lf-module-head button{justify-self:start}}

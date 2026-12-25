@@ -206,6 +206,12 @@ type webhookRepo struct {
 	Full string `json:"full_name"`
 }
 type releaseWebhook struct {
+	Check struct {
+		SHA string `json:"head_sha"`
+	} `json:"check_run"`
+	Workflow struct {
+		SHA string `json:"head_sha"`
+	} `json:"workflow_run"`
 	Before             string
 	Created, Forced    bool
 	Size               int
@@ -264,6 +270,9 @@ func (h *releaseHandlers) webhook(c *gin.Context) {
 	if !ok || binding.ProjectID != project || b.HookOwner != p.OwnerID || b.HookSlug != githubSlug(binding) || !strings.EqualFold(event.Repository.Full, b.HookSlug) {
 		c.Status(403)
 		return
+	}
+	if b.ModuleGate != "" && b.ModuleGate == binding.ModuleRevision() {
+		h.moduleHook(p, binding, b, kind, event)
 	}
 	if !h.releaseTouches(c.Request.Context(), p.OwnerID, binding, kind, event) {
 		c.Status(204)

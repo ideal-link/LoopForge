@@ -70,3 +70,32 @@ func PushScoped(ctx context.Context, dir string, rc domain.RepositoryContext, me
 	}
 	return pushWorkBranch(ctx, dir, rc.WorkBranch, message, false, true)
 }
+
+// Use the complete staged PR delta, including both paths of every rename.
+// pushWorkBranch in scoped mode commits this index without a second git add.
+func PushModules(ctx context.Context, dir string, rc domain.RepositoryContext, message string) (string, *domain.ModuleImpact, error) {
+	if err := PrepareScopedCommit(ctx, dir, rc); err != nil {
+		return "", nil, err
+	}
+	raw, err := RunOfflineWorkspaceGit(ctx, dir, "diff", "--cached", "--no-renames", "--name-only", "-z", "agentflow-base", "--")
+	if err != nil {
+		return "", nil, err
+	}
+	if len(raw) == 0 {
+		if _, err := RunOfflineWorkspaceGit(ctx, dir, "diff", "--cached", "--quiet", "HEAD", "--"); err == nil {
+			return "", nil, nil
+		}
+	}
+	files := []string{}
+	for _, name := range bytes.Split(raw, []byte{0}) {
+		if len(name) > 0 {
+			files = append(files, string(name))
+		}
+	}
+	impact, err := rc.Monorepo.Impact(files)
+	if err != nil {
+		return "", nil, err
+	}
+	head, err := pushWorkBranch(ctx, dir, rc.WorkBranch, message, false, true)
+	return head, &impact, err
+}

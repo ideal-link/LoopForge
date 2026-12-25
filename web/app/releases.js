@@ -70,6 +70,27 @@
         <code>${esc(hook)}</code><div class="rl-row">${btn('rotate',data.hook?'重置密钥':'生成密钥')}${data.slug?link('https://github.com/'+data.slug+'/settings/hooks/new','打开 GitHub 设置'):''}</div>
         <p>密钥只显示一次。配好 Webhook 后，在上方开启对应环境的自动部署。</p></details>`;
     }
+    function moduleSection(){
+      if(!repo.monorepo?.modules?.length)return '';
+      const gate=data.moduleGate, changes=data.book.changes||[];
+      const list=changes.map(x=>{
+        const groups=(x.reviews||[]).map(g=>esc(g.module)+' · '+g.owners.map(o=>'@'+esc(o)).join(' / '));
+        return `<div class="rl-op"><div class="rl-row">
+          <b>${esc(x.branch)}</b> <code>${esc(x.sha.slice(0,10))}</code>
+          ${x.pr&&data.slug?link('https://github.com/'+data.slug+'/pull/'+x.pr,'PR #'+x.pr):''}
+          <span class="rl-state" data-state="${x.state==='success'?'succeeded':x.state==='failure'?'failed':'pending'}">${({pending:'待核验',success:'已通过',failure:'未通过'})[x.state]}</span>
+          ${data.owner?btn('recheck','重新核验',x.sha):''}</div>
+          <p>${esc(x.detail)}</p>
+          <p>修改 · ${esc((x.changed||[]).join('、'))}　影响 · ${esc((x.affected||[]).join('、'))}</p>
+          <p>审核 · ${groups.join('，')||'无额外要求'}　回归 · ${esc((x.checks||[]).join('、'))||'未配置'}</p></div>`;
+      }).join('');
+      const control=data.owner&&data.hook?btn(gate?'module-off':'module-on',gate?'停用状态回写':'启用状态回写'):'';
+      return paSection('模块审核',gate?'已连接 GitHub · 按提交核验':'手动核验 · 未回写 GitHub',`<div class="rl-body">
+        <details><summary>如何启用合并检查</summary>
+        <p>在上方 GitHub 自动部署中生成 Webhook 密钥，无需启用部署。订阅 Pull requests、Pull request reviews、Check runs 和 Workflow runs。在 GitHub Actions 为任务分支 push 配置对应测试。</p>
+        <p>启用回写后，将 LoopForge/modules 设置为默认分支的必需检查。只对本平台登记的模块分支回写，同一仓库的其他 PR 也会受必需检查限制。修改规则后需重新启用。</p></details>
+        ${control}${list||'<p>工作区提交模块改动后，这里会列出受影响的模块、审核人和回归检查。</p>'}</div>`);
+    }
     function history(op){
       const b=data.book,user=Number(state.currentUser.id),operator=data.manager||op.requester===user||op.reviewer===user;
       const canReview=op.state==='pending'&&data.canApprove[op.environment]&&user!==op.requester;
@@ -114,17 +135,17 @@
         ${btn('create','保存版本','',true)}</details>`;
       const records=versions.map(v=>`<details><summary>${esc(title(v.tag))}　${esc(v.sha.slice(0,10))} · ${v.issues?.length||0} 条需求${v.githubTag?' · 已打标签':''}</summary><code>${esc(v.sha)}</code><p>${esc(v.notes)}</p>${(v.issues||[]).map(i=>`<p>#${Number(i.number)} ${esc(i.title)}</p>`).join('')}${v.artifact?link(v.artifact,'打开制品'):''} <code>${esc(v.digest)}</code> ${manager&&!v.githubTag&&data.slug?btn('tag','创建 GitHub 标签',v.tag):''}</details>`).join('');
       root.innerHTML=paSection('应用与环境',esc((data.slug||'选择仓库管理独立发布记录')+(repo.monorepo?' · '+repo.monorepo.root:'')),main,picker)+
-        paSection('发布记录','所有环境的审批、部署与回滚',`<div class="rl-body">${[...b.operations].reverse().map(history).join('')||'<p>还没有发布记录。配置 GitHub 自动部署，或先在下方创建版本。</p>'}</div>`)+
+        moduleSection()+paSection('发布记录','所有环境的审批、部署与回滚',`<div class="rl-body">${[...b.operations].reverse().map(history).join('')||'<p>还没有发布记录。配置 GitHub 自动部署，或先在下方创建版本。</p>'}</div>`)+
         paSection('版本与需求','每个版本固定到一个提交，保存版本不会推送标签。',`<div class="rl-body">${writer?form:''}${records}</div>`);
     }
-    const discard=()=>!dirty||confirm('放弃本页未保存的内容？');
+    const discard=()=>!dirty||afConfirm('放弃本页未保存的内容？');
     root.resume=()=>{if(!busy&&!dirty&&data)load(true)};
     root.oninput=ev=>{ev.stopPropagation();if(!['repo','version'].includes(ev.target.dataset.field))dirty=true};
     root.onkeydown=ev=>{if(ev.key==='Enter'&&ev.target.tagName==='INPUT')ev.preventDefault()};
-    root.onchange=ev=>{
+    root.onchange=async ev=>{
       ev.stopPropagation();
       if(ev.target===get('repo')){
-        if(busy||!discard()){ev.target.value=repo.id;return}
+        if(busy||!await discard()){ev.target.value=repo.id;return}
         repo=repos.find(r=>r.id===ev.target.value);data=null;env='test';load();
       }
     };
@@ -133,31 +154,35 @@
       if(!el||busy)return;
       ev.stopPropagation();
       const {rel:action,id}=el.dataset;
-      if(action==='refresh'){if(discard())load();return}
-      if(action==='env'){if(id!==env&&discard()){env=id;dirty=false;render()}return}
+      if(action==='refresh'){if(await discard())load();return}
+      if(action==='env'){if(id!==env&&await discard()){env=id;dirty=false;render()}return}
       const b=data.book;
       let extra={id};
-      if(action==='configure'){
+      if(['module-on','module-off','recheck'].includes(action)){
+        if(dirty)return toast('请先保存环境设置','warn');
+        if(action==='module-on'&&!await afConfirm('授权使用你的 GitHub 凭据读取本仓库 PR、审核和回归结果，并写入 LoopForge/modules 提交状态？平台不会自动合并。'))return;
+        if(action==='module-off'&&!await afConfirm('停止回写 GitHub 状态？已发布的状态将保留。'))return;
+      }else if(action==='configure'){
         const who=val('reviewer');
         extra.settings={hosted:checked('hosted'),auto:checked('auto'),protected:checked('protected'),preview:checked('preview'),root:repo.monorepo?.root||val('root'),output:val('output'),branch:val('branch'),health:val('health'),url:val('url'),reviewerId:who.startsWith('u:')?Number(who.slice(2)):0,position:who.startsWith('p:')?who.slice(2):''};
         if((extra.settings.auto||extra.settings.preview)&&!extra.settings.hosted)return toast('请先勾选 LoopForge 托管','warn');
       }else if(action==='rotate'){
-        if(!discard()||!confirm('生成新密钥后旧密钥立即失效，需同步修改 GitHub Webhook。继续？'))return;
+        if(!await discard()||!await afConfirm('生成新密钥后旧密钥立即失效，需同步修改 GitHub Webhook。继续？'))return;
       }else if(action==='tag'){
-        if(!discard()||!confirm(`确认在 ${data.slug} 创建标签 ${id}？`))return;
+        if(!await discard()||!await afConfirm(`确认在 ${data.slug} 创建标签 ${id}？`))return;
         extra.tag=id;
       }else if(['inspect','create','ai'].includes(action)){
         extra={sha:val('sha'),tag:val('tag'),issues:issueIds(),notes:val('notes'),artifact:val('artifact'),digest:val('digest')};
-        if(action==='ai'&&!confirm('将所选需求标题交给平台 Codex 起草说明，替换当前说明。继续？'))return;
+        if(action==='ai'&&!await afConfirm('将所选需求标题交给平台 Codex 起草说明，替换当前说明。继续？'))return;
       }else{
-        if(!discard())return;
+        if(!await discard())return;
         const op=b.operations.find(o=>o.id===id);
         if(action==='rollback'){extra.environment=op.environment;extra.tag=op.tag}
         if(action==='deploy')extra.tag=val('version');
         if(action==='stop')extra.tag=b.environments[env].current;
         const hint={stop:'停止应用并关闭自动部署',deploy:'发布',rollback:'申请回滚',approved:'批准此操作',rejected:'驳回',cancelled:'撤销',succeeded:'登记成功',failed:'登记失败'}[action];
         const target=b.environments[extra.environment||op?.environment||env];
-        const notes=prompt(`${hint} · ${target.name} · ${title(extra.tag||op?.tag)}\n请填写原因、审批意见或核验依据`);
+        const notes=await afPrompt(`${hint} · ${target.name} · ${title(extra.tag||op?.tag)}\n请填写原因、审批意见或核验依据`);
         if(notes===null)return;
         extra.notes=notes;
       }
@@ -170,9 +195,9 @@
           dirty=true;toast(`核对 ${result.checked} 个 PR，已选中 ${result.issues.length} 条需求`);return;
         }
         if(action==='ai'){get('notes').value=result.notes;dirty=true;return}
-        if(result.secret)prompt('请立即复制到 GitHub Webhook 的 Secret，关闭后无法再次查看。',result.secret);
+        if(result.secret)await afPrompt('请立即复制到 GitHub Webhook 的 Secret，关闭后无法再次查看。',result.secret);
         toast('发布记录已更新');await load();void globalThis.refreshReleaseInbox();
-      }catch(e){fail(e)}finally{el.disabled=false;busy=false}
+      }catch(e){fail(e);if(action==='recheck')await load()}finally{el.disabled=false;busy=false}
     };
     load();
   };

@@ -84,6 +84,8 @@ type ReleaseOperation struct {
 	Events      []ReleaseEvent `json:"events"`
 }
 type ReleaseBook struct {
+	ModuleGate   string                         `json:"moduleGate,omitempty"`
+	Changes      []ModuleChange                 `json:"changes,omitempty"`
 	HookOwner    int64                          `json:"hookOwner,omitempty"`
 	HookSlug     string                         `json:"hookSlug,omitempty"`
 	Hook         string                         `json:"hook,omitempty"`

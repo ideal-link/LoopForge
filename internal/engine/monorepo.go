@@ -60,6 +60,9 @@ func (e *Engine) scopeRepositories(ec domain.TelemetryContext, ctxs []domain.Rep
 		rc.DefaultBranch = v.DefaultBranch
 		rc.BaseBranch = v.DefaultBranch
 		rc.IntegrateBranch = ""
+		if len(v.Monorepo.Modules) > 0 && len(v.Monorepo.Write) == 0 && len(v.Monorepo.Files) == 0 {
+			rc.ReadOnly = true
+		}
 		if rc.ReadOnly {
 			rc.WorkBranch = ""
 		} else if ec.WorkspaceRunID == "" {
